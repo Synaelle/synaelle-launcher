@@ -1,3 +1,5 @@
+<img src="data/synaelle-launcher.svg" alt="Red penguin" width="96">
+
 # Synaelle Launcher
 
 > [!CAUTION]
