@@ -19,5 +19,6 @@
     <file>icons/trash-2.svg</file>
     <file>icons/undo-2.svg</file>
     <file>icons/x.svg</file>
+    <file alias="app.svg">../data/synaelle-launcher.svg</file>
   </qresource>
 </RCC>

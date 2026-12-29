@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Synaelle Launcher
+Comment=Games and their launch options
+Exec=synaelle-launcher
+Icon=synaelle-launcher
+Terminal=false
+Categories=Game;
+Keywords=game;launcher;proton;mangohud;steam;
+StartupWMClass=synaelle-launcher

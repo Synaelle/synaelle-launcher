@@ -103,6 +103,15 @@ target_link_libraries(synaelle-launcher PRIVATE window)
 
 include(GNUInstallDirs)
 install(TARGETS soverlay synaelle-launcher RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES data/synaelle-launcher.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES data/synaelle-launcher.svg
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+# the fonts and icons inside the program ask for their licences beside it
+install(FILES resources/fonts/HankenGrotesk-OFL.txt resources/fonts/UbuntuMono-UFL.txt
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/synaelle-launcher)
+install(FILES resources/icons/LICENSE.txt
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/synaelle-launcher
+        RENAME Lucide-ISC.txt)
 
 option(BUILD_TESTING "Build the tests" ON)
 if(BUILD_TESTING)

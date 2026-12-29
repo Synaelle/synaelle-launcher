@@ -1,0 +1,36 @@
+# Maintainer: Synaelle <synaelle@protonmail.com>
+
+pkgname=synaelle-launcher
+pkgver=3.0.0
+pkgrel=1
+pkgdesc="Game launcher with launch options, MangoHud and FPS limits for every game"
+arch=('x86_64')
+url="https://github.com/Synaelle/synaelle-launcher"
+license=('custom')
+depends=('qt6-base' 'qt6-svg' 'umu-launcher' 'hicolor-icon-theme')
+makedepends=('git' 'cmake')
+optdepends=('mangohud: overlay, FPS limit, VSync and texture filtering'
+            'lib32-mangohud: the same in 32-bit games'
+            'icoutils: icons of Windows games'
+            'steam: Steam games')
+# built from the last commit of the repository this file is in
+source=("${pkgname}::git+file://$(git rev-parse --show-toplevel)")
+sha256sums=('SKIP')
+
+# the version is only written in CMakeLists.txt
+pkgver() {
+    sed -n 's/^project(synaelle-launcher VERSION \([0-9.]*\).*/\1/p' "${pkgname}/CMakeLists.txt"
+}
+
+build() {
+    cmake -S "${pkgname}" -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+    cmake --build build
+}
+
+check() {
+    ctest --test-dir build --output-on-failure
+}
+
+package() {
+    DESTDIR="${pkgdir}" cmake --install build
+}

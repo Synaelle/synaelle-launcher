@@ -21,7 +21,7 @@ int main(int argc, char **argv) {
     const QApplication app(argc, argv);
     // built into Qt and drawn the same on every desktop
     QApplication::setStyle(QStyleFactory::create("Fusion"));
-    QApplication::setWindowIcon(QIcon::fromTheme("applications-games"));
+    QApplication::setWindowIcon(QIcon::fromTheme("synaelle-launcher", QIcon(":/app.svg")));
     loadFonts();
     const Prefs prefs = Prefs::load();
     applyLook(prefs.theme);
