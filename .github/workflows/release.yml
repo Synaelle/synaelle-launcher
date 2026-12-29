@@ -63,5 +63,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$VERSION" "packaging/arch/synaelle-launcher-$VERSION-1-x86_64.pkg.tar.zst" \
+          # GitHub turns the colon of the epoch into a dot
+          package="synaelle-launcher-$VERSION-1-x86_64.pkg.tar.zst"
+          mv "packaging/arch/synaelle-launcher-1:$VERSION-1-x86_64.pkg.tar.zst" "$package"
+          gh release create "v$VERSION" "$package" \
             --target "$GITHUB_SHA" --title "$VERSION" --notes-file /tmp/notes.md

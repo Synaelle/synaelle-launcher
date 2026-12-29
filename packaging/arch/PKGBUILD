@@ -1,8 +1,10 @@
 # Maintainer: Synaelle <synaelle@protonmail.com>
 
 pkgname=synaelle-launcher
-pkgver=3.0.0
+pkgver=0.1
 pkgrel=1
+# Faugus SE had this package name up to 2.7.2.5, this counts as newer
+epoch=1
 pkgdesc="Game launcher with launch options, MangoHud and FPS limits for every game"
 arch=('x86_64')
 url="https://github.com/Synaelle/synaelle-launcher"
