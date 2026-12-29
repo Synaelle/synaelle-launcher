@@ -174,6 +174,18 @@ QSet<QString> runningGames(const QString &folder) {
     return games;
 }
 
+QSet<qint64> winePrograms() {
+    static const QSet<QString> LOADERS = {
+        "wine", "wine64", "wine-preloader", "wine64-preloader", "wineserver", "winedevice.exe"};
+    QSet<qint64> found;
+    const QHash<pid_t, Process> all = processes();
+    for (auto process = all.begin(); process != all.end(); ++process) {
+        if (LOADERS.contains(QFileInfo(QFile::decodeName(process->program)).fileName()))
+            found << process.key();
+    }
+    return found;
+}
+
 void stopGame(const QString &folder, const QString &key) {
     if (const pid_t pid = keeper(folder, key); pid != 0)
         kill(pid, SIGTERM);

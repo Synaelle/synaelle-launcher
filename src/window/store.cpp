@@ -17,6 +17,7 @@
 #include <QProcess>
 #include <QSaveFile>
 #include <QTimer>
+#include <csignal>
 
 #include <utility>
 
@@ -294,6 +295,20 @@ QList<LauncherInstall> Store::foundLaunchers(const QStringList &prefixes) const 
 
 void Store::stop(const Game &game) {
     stopGame(sessions, game.profileKey());
+}
+
+void Store::killAll() {
+    for (const QString &key : runningGames(sessions))
+        stopGame(sessions, key);
+    const QSet<qint64> asked = winePrograms();
+    // asked first, so Wine still saves its registry
+    for (const qint64 pid : asked)
+        ::kill(pid_t(pid), SIGTERM);
+    QTimer::singleShot(2000, this, [asked] {
+        // only what was there, a game started since stays
+        for (const qint64 pid : winePrograms() & asked)
+            ::kill(pid_t(pid), SIGKILL);
+    });
 }
 
 void Store::look() {

@@ -45,6 +45,9 @@ public:
     QString obstacle(const Game &game) const;
     void play(const Game &game);
     void stop(const Game &game);
+    /** Ends every game started here and every Wine program, also those of
+     * other launchers. */
+    void killAll();
     /** Whether an open launcher would start this game with its own options. */
     bool launcherInTheWay(const Game &game) const;
     /** Closes the launcher of a game first, then plays it. */

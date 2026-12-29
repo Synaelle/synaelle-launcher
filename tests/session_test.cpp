@@ -147,6 +147,8 @@ private slots:
         QTRY_COMPARE(protonVerb(home.filePath("used"), proton), "run");
         QCOMPARE(protonVerb(home.filePath("other"), proton), "waitforexitandrun");
         QCOMPARE(protonVerb(home.filePath("used"), "/another"), "waitforexitandrun");
+        QVERIFY(winePrograms().contains(server.processId()));
+        QVERIFY(!winePrograms().contains(QCoreApplication::applicationPid()));
         server.kill();
         server.waitForFinished();
     }

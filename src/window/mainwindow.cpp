@@ -115,6 +115,9 @@ QWidget *MainWindow::side() {
     QToolButton *plus = iconButton("plus", tr("Add"));
     connect(plus, &QToolButton::clicked, this, [this, plus] { showAddMenu(plus); });
     line->addWidget(plus);
+    QToolButton *kill = iconButton("skull", tr("Kill all games"));
+    connect(kill, &QToolButton::clicked, this, [this] { this->store->killAll(); });
+    line->addWidget(kill);
     top->addLayout(line);
     all->addLayout(top);
 

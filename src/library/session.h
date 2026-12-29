@@ -18,6 +18,9 @@ QSet<QString> runningGames(const QString &folder);
 /** Asks a game to stop, and ends it when it has not after a few seconds. */
 void stopGame(const QString &folder, const QString &key);
 
+/** Every Wine program of this person, whoever started it. */
+QSet<qint64> winePrograms();
+
 struct Played {
     /** The game's own exit code. */
     int code = 0;
