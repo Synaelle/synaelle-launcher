@@ -18,6 +18,10 @@ QSet<QString> runningGames(const QString &folder);
 /** Asks a game to stop, and ends it when it has not after a few seconds. */
 void stopGame(const QString &folder, const QString &key);
 
+/** Whether a program still runs. One that has ended can stay listed until
+ * somebody asks how it went. */
+bool stillRuns(qint64 pid);
+
 /** Every Wine program of this person, whoever started it. */
 QSet<qint64> winePrograms();
 

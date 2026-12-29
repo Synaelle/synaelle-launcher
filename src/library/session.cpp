@@ -174,6 +174,12 @@ QSet<QString> runningGames(const QString &folder) {
     return games;
 }
 
+bool stillRuns(qint64 pid) {
+    const QByteArray state = readAll(QStringLiteral("/proc/%1/stat").arg(pid));
+    // after the name, which can hold blanks and brackets
+    return !state.isEmpty() && state.mid(state.lastIndexOf(')') + 2, 1) != "Z";
+}
+
 QSet<qint64> winePrograms() {
     static const QSet<QString> LOADERS = {
         "wine", "wine64", "wine-preloader", "wine64-preloader", "wineserver", "winedevice.exe"};

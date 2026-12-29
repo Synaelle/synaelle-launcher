@@ -322,8 +322,7 @@ void Store::look() {
             const ListProblem problem = addLauncher(*install);
             if (problem != ListProblem::None)
                 emit failed(explained(problem));
-        } else if (setup.process != 0 &&
-                   !QFileInfo::exists("/proc/" + QString::number(setup.process))) {
+        } else if (setup.process != 0 && !stillRuns(setup.process)) {
             // Wine writes its registry a little after the program has ended
             const auto same = std::ranges::find_if(
                 setups, [&](const Setup &each) { return each.kind.id == setup.kind.id; });

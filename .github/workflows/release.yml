@@ -57,7 +57,7 @@ jobs:
 
       # --nodeps: umu is only needed to start games
       - name: package
-        run: runuser -u builder -- env QT_QPA_PLATFORM=offscreen makepkg -D packaging/arch --nodeps --noconfirm
+        run: runuser -u builder -- env QT_QPA_PLATFORM=offscreen CMAKE_BUILD_PARALLEL_LEVEL="$(nproc)" makepkg -D packaging/arch --nodeps --noconfirm
 
       - name: release
         env:
