@@ -1,0 +1,67 @@
+# Builds the Arch package from main, runs the tests and publishes the package
+# as a release. Started by hand with the "Run workflow" button, nothing is
+# released on a push. The version is the one in CMakeLists.txt.
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  arch:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 30
+    steps:
+      # git comes before the checkout, which has no history or tags without it
+      - name: build tools
+        timeout-minutes: 10
+        run: pacman -Syu --noconfirm --needed git github-cli cmake qt6-base qt6-svg desktop-file-utils
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # makepkg refuses to run as root
+      - name: build user
+        run: |
+          useradd -m builder
+          chown -R builder: .
+          git config --system --add safe.directory '*'
+
+      - name: version and notes
+        run: |
+          version=$(sed -n 's/^project(synaelle-launcher VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          if [ -n "$(git tag --list "v$version")" ]; then
+            echo "::error::$version is already released, raise the version in CMakeLists.txt."
+            exit 1
+          fi
+          previous=$(git describe --tags --match 'v*' --abbrev=0 2>/dev/null || true)
+          if [ -n "$previous" ]; then
+            git log "$previous..HEAD" --no-merges --format='- %s' > /tmp/notes.md
+          else
+            echo "First release." > /tmp/notes.md
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      # --nodeps: umu is only needed to start games
+      - name: package
+        run: runuser -u builder -- env QT_QPA_PLATFORM=offscreen makepkg -D packaging/arch --nodeps --noconfirm
+
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" "packaging/arch/synaelle-launcher-$VERSION-1-x86_64.pkg.tar.zst" \
+            --target "$GITHUB_SHA" --title "$VERSION" --notes-file /tmp/notes.md

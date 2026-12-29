@@ -10,6 +10,7 @@ url="https://github.com/Synaelle/synaelle-launcher"
 license=('MIT' 'ISC' 'OFL-1.1' 'LicenseRef-Ubuntu-Font')
 depends=('qt6-base' 'qt6-svg' 'umu-launcher' 'hicolor-icon-theme')
 makedepends=('git' 'cmake')
+checkdepends=('desktop-file-utils')
 optdepends=('mangohud: overlay, FPS limit, VSync and texture filtering'
             'lib32-mangohud: the same in 32-bit games'
             'icoutils: icons of Windows games'
