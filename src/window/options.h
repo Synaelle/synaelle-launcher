@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The two pages of options, for a game or for the global profile.
 
 #pragma once

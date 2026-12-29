@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Colours, fonts and icons, Ficelle's own: warm near black with one red, kept
 // for the main action and for what is on or chosen.
 

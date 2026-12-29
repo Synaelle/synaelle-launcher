@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // A drawn MangoHud, see preview.h.
 
 #include "window/preview.h"

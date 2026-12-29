@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // What the window shows: the games, their options and which of them run.
 // Every change is on disk at once, where soverlay reads it.
 
@@ -25,7 +26,13 @@ public:
     void reload();
 
     const Collection &collection() const { return all; }
-    QList<Game> games(Source source, const QString &search) const;
+    /** Those of one place: "games", "steam", or the id of a launcher, which
+     * then comes first itself. */
+    QList<Game> games(const QString &place, const QString &search) const;
+    /** Where a game is shown. */
+    static QString placeOf(const Game &game);
+    /** The launcher a game belongs to, null when it stands alone. */
+    const Game *launcherOf(const Game &game) const;
     /** Null when it is gone. */
     const Game *game(const QString &key) const;
 
@@ -38,6 +45,20 @@ public:
     QString obstacle(const Game &game) const;
     void play(const Game &game);
     void stop(const Game &game);
+    /** Whether an open launcher would start this game with its own options. */
+    bool launcherInTheWay(const Game &game) const;
+    /** Closes the launcher of a game first, then plays it. */
+    void playAfterLauncher(const Game &game);
+
+    /** Runs the setup file of a launcher in a prefix, with the Proton it runs
+     * best with, which is downloaded first when it is missing. The launcher
+     * comes into the list once it is there. */
+    void installLauncher(const LauncherKind &kind, const QString &setup, const QString &prefix);
+    bool installing(const QString &kind) const;
+    ListProblem addLauncher(const LauncherInstall &install);
+
+    /** The launchers set up on this computer that are not in the list. */
+    QList<LauncherInstall> foundLaunchers(const QStringList &prefixes) const;
 
     /** Adds a game with a copy of the global options. */
     Added add(const NewGame &game);
@@ -69,6 +90,8 @@ signals:
     void runningChanged();
     /** Empty when the maker could not be reached. */
     void releasesRead(const QString &maker, const QList<ProtonRelease> &releases);
+    /** A launcher came into the list, with the id of its entry. */
+    void launcherAdded(const QString &id);
     /** A download went on, ended or began. */
     void downloadChanged();
     /** A sentence for the person, with its code. */
@@ -83,6 +106,16 @@ private:
     QString sessions;
     Collection all;
     QSet<QString> playing;
+    struct Setup {
+        LauncherKind kind;
+        QString file;
+        QString prefix;
+        bool started = false;
+    };
+    void continueSetups();
+    QList<Setup> setups;
+    /** The game waiting for its launcher to close. */
+    QString waiting;
     QTimer *timer;
     /** Said once, not again each time the lists are read. */
     QString lastFailure;

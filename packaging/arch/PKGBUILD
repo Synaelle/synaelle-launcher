@@ -6,7 +6,8 @@ pkgrel=1
 pkgdesc="Game launcher with launch options, MangoHud and FPS limits for every game"
 arch=('x86_64')
 url="https://github.com/Synaelle/synaelle-launcher"
-license=('custom')
+# the last two are of the fonts inside the program, ISC of its icons
+license=('MIT' 'ISC' 'OFL-1.1' 'LicenseRef-Ubuntu-Font')
 depends=('qt6-base' 'qt6-svg' 'umu-launcher' 'hicolor-icon-theme')
 makedepends=('git' 'cmake')
 optdepends=('mangohud: overlay, FPS limit, VSync and texture filtering'

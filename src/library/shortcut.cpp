@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // A menu entry for a game, see shortcut.h.
 
 #include "library/shortcut.h"

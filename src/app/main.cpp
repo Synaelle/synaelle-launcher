@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The window, or one command when there are words after the name.
 
 #include "app/commands.h"

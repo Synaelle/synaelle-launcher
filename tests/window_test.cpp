@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The real window with lists of its own: what is clicked must reach the
 // files soverlay and Faugus read, and nothing else.
 
@@ -248,6 +249,68 @@ private slots:
         QCOMPARE(list->model()->rowCount(), 0);
     }
 
+    void showsALauncherWithItsGames() {
+        const QString client = "wine/drive_c/Program Files (x86)/Battle.net/";
+        write(client + "Battle.net.exe", "");
+        write(client + "Battle.net Launcher.exe", "");
+        write("wine/drive_c/users/me/AppData/Roaming/Battle.net/Battle.net.config",
+              R"({"Games": {"wowf": {"LastPlayed": "1795703467"}}})");
+        const QList<LauncherInstall> found = store->foundLaunchers({home->filePath("wine")});
+        QCOMPARE(found.size(), 1);
+        write("data/Steam/compatibilitytools.d/Proton-GE Latest/proton", "");
+        QCOMPARE(store->addLauncher(found.first()), ListProblem::None);
+        QVERIFY(store->foundLaunchers({home->filePath("wine")}).isEmpty());
+        QCOMPARE(store->game("battlenet")->runner, "Proton-GE Latest");
+
+        for (auto *each : window->findChildren<QPushButton *>()) {
+            if (each->accessibleName() == "Battle.net" && each->isVisible()) {
+                each->click();
+                break;
+            }
+        }
+        auto *list = window->findChild<GameList *>();
+        QCOMPARE(list->model()->rowCount(), 2);
+        // the launcher itself comes first
+        QCOMPARE(list->model()->index(0, 0).data().toString(), "Battle.net");
+        choose("World of Warcraft: Forever");
+        QVERIFY(button("Open Battle.net")->isEnabled());
+        typeInto("FPS limit", "100");
+        QCOMPARE(saved("battlenet:wowf").fpsLimit, 100);
+        QCOMPARE(saved("battlenet").fpsLimit, 0);
+
+        QCOMPARE(store->remove(*store->game("battlenet")), ListProblem::None);
+        QCOMPARE(list->model()->rowCount(), 2);
+        QCOMPARE(window->findChild<Page *>()->accessibleName(), "One");
+    }
+
+    void installsALauncher() {
+        write("data/Steam/compatibilitytools.d/DW-Proton Latest/proton", "");
+        const QString prefix = home->filePath("new/hoyoplay");
+        // what the setup of the launcher leaves, made by a stand-in for umu
+        const QString umu = write(
+            "bin/umu-run", "#!/bin/sh\ncd \"$WINEPREFIX\"\n"
+                           "mkdir -p 'drive_c/Program Files/HoYoPlay'\n"
+                           ": > 'drive_c/Program Files/HoYoPlay/launcher.exe'\n"
+                           "printf '%s\\n' '[Software\\\\Cognosphere\\\\HYP\\\\1_0] 1' "
+                           "'\"InstallPath\"=\"C:\\\\Program Files\\\\HoYoPlay\"' > user.reg\n"
+                           "echo \"$PROTONPATH $1\" > ../seen\n");
+        QFile::setPermissions(umu, QFile::permissions(umu) | QFile::ExeOwner);
+        const QByteArray path = qgetenv("PATH");
+        qputenv("PATH", home->filePath("bin").toUtf8() + ':' + path);
+        QSignalSpy added(store.get(), &Store::launcherAdded);
+        store->installLauncher(launcherKinds().first(), "/setup.exe", prefix);
+        QVERIFY(store->installing("hoyoplay"));
+        QVERIFY(added.wait(8000));
+        qputenv("PATH", path);
+        QVERIFY(!store->installing("hoyoplay"));
+        QCOMPARE(added[0][0].toString(), "hoyoplay");
+        QCOMPARE(store->game("hoyoplay")->prefix, prefix);
+        QCOMPARE(store->game("hoyoplay")->runner, "DW-Proton Latest");
+        QFile seen(home->filePath("new/seen"));
+        QVERIFY(seen.open(QIODevice::ReadOnly));
+        QVERIFY(seen.readAll().contains("DW-Proton Latest /setup.exe"));
+    }
+
     void addsAndRemovesInTheFaugusList() {
         button("Global profile")->click();
         typeInto("FPS limit", "60");
@@ -261,7 +324,7 @@ private slots:
         write("proc/9/cmdline", QByteArray("python3\0-m\0faugus.launcher\0", 28));
         QCOMPARE(store->add({"Other", "/x.exe", "/p", "GE"}).problem, ListProblem::FaugusRunning);
         QCOMPARE(store->remove(*store->game("one")), ListProblem::FaugusRunning);
-        QCOMPARE(store->games(Source::Faugus, {}).size(), 2);
+        QCOMPARE(store->games("games", {}).size(), 2);
     }
 
     void staysWholeInASmallWindow() {

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The windows that open over the main one.
 
 #pragma once
@@ -19,6 +20,10 @@ bool confirmed(QWidget *parent, const QString &title, const QString &text, const
 
 /** Asks for a new game and adds it. Gives its id, empty when nothing was added. */
 QString addGame(QWidget *parent, Store *store, const Prefs &prefs, const QString &file = {});
+
+/** Offers the launchers this app knows. Gives the id of the one that was
+ * added, empty when none was. */
+QString showLaunchers(QWidget *parent, Store *store, const Prefs &prefs);
 
 void showPrefixes(QWidget *parent, Store *store, const Prefs &prefs);
 void showProton(QWidget *parent, Store *store);

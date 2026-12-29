@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Steam's text format, see vdf.h.
 
 #include "library/vdf.h"

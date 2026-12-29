@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // A profile must come back as it was saved, and become the right launch.
 
 #include "profile/files.h"

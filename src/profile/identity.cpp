@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Which game is being started, see identity.h.
 
 #include "profile/identity.h"

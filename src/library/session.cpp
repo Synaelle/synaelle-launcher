@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // A game being played, see session.h.
 
 #include "library/session.h"
@@ -23,6 +24,10 @@ namespace {
 // passed on to everything a game starts, which is how all of it is found again
 const QByteArray MARK = "SYNAELLE_LAUNCHER_GAME";
 constexpr int PATIENCE_MS = 5000;
+/** How long a game its launcher starts can be out of sight, as when it starts again. */
+constexpr int GONE_MS = 5000;
+/** How long to wait for one, an update or a sign-in can come first. */
+constexpr int PATIENCE_START_MS = 120000;
 
 QByteArray readAll(const QString &path) {
     QFile file(path);
@@ -71,6 +76,20 @@ QHash<pid_t, Process> processes() {
     return all;
 }
 
+/** Whether a command is that of the game a launcher started. */
+bool isWatched(const Game &game, const QByteArray &command) {
+    if (game.watch.isEmpty())
+        return false;
+    // the launcher names it in what it is told, the game is the program itself
+    const QByteArray program = command.split('\0').first().replace('\\', '/').toLower();
+    return program.contains(game.watch.toUtf8());
+}
+
+bool isWatchedRunning(const Game &game) {
+    return std::ranges::any_of(
+        processes(), [&](const Process &process) { return isWatched(game, process.command); });
+}
+
 /** Signals what belongs to the game, and says whether there was anything.
  * Signal 0 only looks. `ours` keeps what was found before, since a program
  * loses its tie to the game when the one that started it ends first. A browser the game opened
@@ -93,12 +112,16 @@ bool signalGame(pid_t child, const Game &game, int signal, QSet<pid_t> &ours) {
 
     bool found = false;
     for (auto process = all.begin(); process != all.end(); ++process) {
-        if (process->variable(MARK) != key)
+        // a launcher that was open already started it without our mark
+        const bool started = isWatched(game, process->command);
+        if (process->variable(MARK) != key && !started)
             continue;
         pid_t above = process.key();
         while (above != child && all.contains(above))
             above = all[above].parent;
-        if (process->isWine() ? !shared || process->command.contains(program) : above == child)
+        if (started)
+            ours << process.key();
+        else if (process->isWine() ? !shared || process->command.contains(program) : above == child)
             ours << process.key();
         if (ours.contains(process.key()))
             found = kill(process.key(), signal) == 0 || found;
@@ -185,7 +208,31 @@ Played playGame(const QString &folder, const Game &game, const UmuLaunch &launch
     QElapsedTimer stopping;
     QSet<pid_t> ours;
     int status = 0;
-    while (child > 0 && waitpid(child, &status, WNOHANG) == 0) {
+    bool ended = child < 0;
+    // for a game its launcher starts: when it was seen first and last, and
+    // when the launcher let go
+    const bool watching = !game.watch.isEmpty();
+    qint64 seenFirst = -1;
+    qint64 seenLast = -1;
+    qint64 endedAt = 0;
+    while (true) {
+        if (!ended && waitpid(child, &status, WNOHANG) != 0) {
+            ended = true;
+            endedAt = time.elapsed();
+        }
+        if (watching && isWatchedRunning(game)) {
+            seenLast = time.elapsed();
+            if (seenFirst < 0)
+                seenFirst = seenLast;
+        }
+        const qint64 now = time.elapsed();
+        const bool over = !watching            ? ended
+                          : stopping.isValid() ? ended && seenLast < now - 1000
+                          : seenFirst >= 0 ? now - seenLast > GONE_MS
+                                           // an open launcher answers the call and starts it later
+                                           : ended && now - endedAt > PATIENCE_START_MS;
+        if (over)
+            break;
         const timespec moment{1, 0};
         const int signal = sigtimedwait(&watched, nullptr, &moment);
         if (signal > 0 && signal != SIGCHLD && !stopping.isValid()) {
@@ -195,6 +242,7 @@ Played playGame(const QString &folder, const Game &game, const UmuLaunch &launch
             signalGame(child, game, SIGKILL, ours);
         }
     }
+    const qint64 played = !watching ? time.elapsed() : seenFirst >= 0 ? seenLast - seenFirst : 0;
     // Wine's own services end a little later: they still save the registry,
     // where some games keep their settings
     while (stopping.isValid() && signalGame(child, game, 0, ours)) {
@@ -205,5 +253,5 @@ Played playGame(const QString &folder, const Game &game, const UmuLaunch &launch
     sigprocmask(SIG_SETMASK, &before, nullptr);
     QFile::remove(note);
     const int code = child < 0 ? 126 : WIFEXITED(status) ? WEXITSTATUS(status) : 128 + SIGTERM;
-    return {code, time.elapsed() / 1000, true};
+    return {code, played / 1000, true};
 }

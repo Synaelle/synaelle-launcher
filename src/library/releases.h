@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The Proton versions that can be downloaded, and putting one in place. A
 // version is checked and unpacked beside its folder first, so a download cut
 // short never leaves a broken Proton behind.

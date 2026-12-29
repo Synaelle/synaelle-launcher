@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Proton versions, prefixes and program icons, see tools.h.
 
 #include "library/tools.h"

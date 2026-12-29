@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // An entry in the application menu that starts a game.
 
 #pragma once

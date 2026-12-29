@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Which game a launcher is starting. Steam and Heroic say so, which is why
 // one and the same line works for all of their games.
 

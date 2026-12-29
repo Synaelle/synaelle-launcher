@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The smaller windows, see dialogs.h.
 
 #include "window/dialogs.h"
@@ -16,7 +17,9 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
+#include <QStandardPaths>
 #include <QThread>
+#include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -132,6 +135,19 @@ void fillRunners(QComboBox *choice, Store *store, const QString &chosen) {
     choice->setCurrentIndex(qMax(0, choice->findData(chosen)));
 }
 
+/** The newest setup file of a launcher among the downloads. */
+QString downloadedSetup(const LauncherKind &kind) {
+    const QDir downloads(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
+    for (const QFileInfo &file : downloads.entryInfoList({"*.exe"}, QDir::Files, QDir::Time)) {
+        const QString name = file.fileName();
+        if (name.startsWith(kind.name, Qt::CaseInsensitive) &&
+            (name.contains("setup", Qt::CaseInsensitive) ||
+             name.contains("install", Qt::CaseInsensitive)))
+            return file.filePath();
+    }
+    return {};
+}
+
 } // namespace
 
 void tell(QWidget *parent, const QString &text) {
@@ -237,6 +253,111 @@ QString addGame(QWidget *parent, Store *store, const Prefs &prefs, const QString
             problem->setText(explained(added.problem));
     });
     return box.exec() == QDialog::Accepted ? id : QString();
+}
+
+QString showLaunchers(QWidget *parent, Store *store, const Prefs &prefs) {
+    Box box(parent, Store::tr("Add launcher"), 600);
+    struct Line {
+        LauncherKind kind;
+        QLabel *detail;
+        QPushButton *page;
+        QPushButton *action;
+    };
+    QList<Line> lines;
+    QString result;
+    const auto prefixes = [&] {
+        QStringList all = winePrefixes(store->prefixFolders(prefs.prefixes));
+        for (const Game &game : store->collection().games) {
+            if (!game.prefix.isEmpty() && !all.contains(game.prefix))
+                all << game.prefix;
+        }
+        return all;
+    };
+    const auto setupState = [&](const LauncherKind &kind) {
+        const ProtonDownload *download = store->protonDownload();
+        if (!download)
+            return Store::tr("Finish the setup in its window");
+        return download->percent() < 0
+                   ? Store::tr("Unpacking %1").arg(kind.runner)
+                   : Store::tr("Downloading %1, %2%").arg(kind.runner).arg(download->percent());
+    };
+    const auto refresh = [&] {
+        const QList<LauncherInstall> found = store->foundLaunchers(prefixes());
+        for (const Line &line : lines) {
+            const auto there = std::ranges::find(found, line.kind.id, &LauncherInstall::kind);
+            const auto &listed = store->collection().launchers;
+            const bool added =
+                std::ranges::find(listed, line.kind.id, &Launcher::kind) != listed.end();
+            const QString setup = downloadedSetup(line.kind);
+            const bool installing = store->installing(line.kind.id);
+            line.detail->setText(installing ? setupState(line.kind)
+                                 : there != found.end()
+                                     ? Store::tr("Found in %1").arg(shortened(there->prefix))
+                                 : added            ? Store::tr("Added")
+                                 : !setup.isEmpty() ? QFileInfo(setup).fileName()
+                                                    : Store::tr("Not installed"));
+            line.action->setText(there != found.end() ? Store::tr("Add")
+                                 : !setup.isEmpty()   ? Store::tr("Install")
+                                                      : Store::tr("Setup file"));
+            line.action->setEnabled(!installing);
+            line.action->setVisible(there != found.end() || !added);
+            line.page->setVisible(there == found.end() && !added && !installing);
+        }
+    };
+    for (const LauncherKind &kind : launcherKinds()) {
+        QHBoxLayout *row = addLine(box.all, kind.name, {});
+        Line line{kind, row->parentWidget()->findChildren<ShortLabel *>().last(),
+                  new QPushButton(Store::tr("Download page")), new QPushButton};
+        row->addWidget(line.page);
+        row->addWidget(line.action);
+        line.action->setMinimumWidth(110);
+        QObject::connect(line.page, &QPushButton::clicked, &box,
+                         [kind] { QDesktopServices::openUrl(kind.page); });
+        QObject::connect(line.action, &QPushButton::clicked, &box, [&, kind] {
+            for (const LauncherInstall &install : store->foundLaunchers(prefixes())) {
+                if (install.kind != kind.id)
+                    continue;
+                const ListProblem problem = store->addLauncher(install);
+                if (problem != ListProblem::None)
+                    tell(&box, explained(problem));
+                return;
+            }
+            QString setup = downloadedSetup(kind);
+            if (setup.isEmpty())
+                setup = QFileDialog::getOpenFileName(
+                    &box, Store::tr("Setup file of %1").arg(kind.name), QDir::homePath(),
+                    Store::tr("Windows programs (*.exe)"));
+            if (setup.isEmpty())
+                return;
+            // a folder of its own, never one that is already in use
+            QString folder = prefs.prefixes + '/' + kind.id;
+            for (int number = 2; QFileInfo::exists(folder + "/drive_c"); ++number)
+                folder = prefs.prefixes + '/' + kind.id + '-' + QString::number(number);
+            store->installLauncher(kind, setup, folder);
+            refresh();
+        });
+        lines << line;
+    }
+    auto *end = new QHBoxLayout;
+    end->setContentsMargins(0, 18, 0, 0);
+    end->addStretch();
+    auto *close = new QPushButton(Store::tr("Close"));
+    QObject::connect(close, &QPushButton::clicked, &box, &QDialog::reject);
+    end->addWidget(close);
+    box.all->addLayout(end);
+
+    // a setup file can arrive in the downloads while this is open
+    QTimer timer;
+    QObject::connect(&timer, &QTimer::timeout, &box, refresh);
+    timer.start(2000);
+    QObject::connect(store, &Store::downloadChanged, &box, refresh);
+    QObject::connect(store, &Store::launcherAdded, &box, [&](const QString &id) {
+        result = id;
+        box.accept();
+    });
+    refresh();
+    box.exec();
+    return result;
 }
 
 void showPrefixes(QWidget *parent, Store *store, const Prefs &prefs) {

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The games Steam has installed. Only read, never written.
 
 #pragma once

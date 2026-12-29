@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The launcher without its window, for terminals and shortcuts.
 
 #pragma once

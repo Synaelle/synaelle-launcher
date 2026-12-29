@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Starting a Windows game of the Faugus list through umu, the way Faugus
 // does, so a game keeps its prefix, its Proton and its fixes in both.
 

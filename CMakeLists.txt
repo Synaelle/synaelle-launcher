@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # Synaelle Launcher, a game launcher with launch options per game, and
 # soverlay, the command that applies those options in any launcher.
 
@@ -50,6 +51,10 @@ add_library(library STATIC
   src/library/goverlay.h
   src/library/import.cpp
   src/library/import.h
+  src/library/launchers.cpp
+  src/library/launchers.h
+  src/library/playtime.cpp
+  src/library/playtime.h
   src/library/releases.cpp
   src/library/releases.h
   src/library/session.cpp
@@ -83,6 +88,8 @@ add_library(window STATIC
   src/window/options.h
   src/window/page.cpp
   src/window/page.h
+  src/window/placebar.cpp
+  src/window/placebar.h
   src/window/prefs.cpp
   src/window/prefs.h
   src/window/preview.cpp
@@ -107,6 +114,7 @@ install(FILES data/synaelle-launcher.desktop DESTINATION ${CMAKE_INSTALL_DATADIR
 install(FILES data/synaelle-launcher.svg
         DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 # the fonts and icons inside the program ask for their licences beside it
+install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/synaelle-launcher)
 install(FILES resources/fonts/HankenGrotesk-OFL.txt resources/fonts/UbuntuMono-UFL.txt
         DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/synaelle-launcher)
 install(FILES resources/icons/LICENSE.txt

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The launch options of one game, and the small text file they live in. The
 // app writes it and soverlay reads it before each launch, so it is one
 // "name = value" per line and needs no library to read.

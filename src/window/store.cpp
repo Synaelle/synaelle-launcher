@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The games and options behind the window, see store.h.
 
 #include "window/store.h"
@@ -24,6 +25,20 @@ Store::Store(Places places, Folders folders, QString sessions, QObject *parent)
     timer->setInterval(1000);
     connect(timer, &QTimer::timeout, this, &Store::look);
     timer->start();
+    // a launcher waiting for its Proton
+    connect(this, &Store::releasesRead, this,
+            [this](const QString &name, const QList<ProtonRelease> &releases) {
+                const auto maker = std::ranges::find(protonMakers(), name, &ProtonMaker::name);
+                const bool wanted = std::ranges::any_of(setups, [&](const Setup &setup) {
+                    return !setup.started && setup.kind.runner == maker->latest;
+                });
+                if (!wanted || download)
+                    return;
+                if (!releases.isEmpty())
+                    return downloadProton(releases.first(), maker->latest);
+                setups.removeIf([](const Setup &setup) { return !setup.started; });
+                emit failed(tr("The Proton it needs cannot be downloaded (PROTON-LIST)"));
+            });
 }
 
 // before the network it uses, which is older and would go first
@@ -48,13 +63,32 @@ void Store::reload() {
         emit failed(failure);
 }
 
-QList<Game> Store::games(Source source, const QString &search) const {
+QString Store::placeOf(const Game &game) {
+    return game.source == Source::Steam ? QStringLiteral("steam")
+           : game.launcher.isEmpty()    ? QStringLiteral("games")
+                                        : game.launcher;
+}
+
+const Game *Store::launcherOf(const Game &game) const {
+    for (const Game &each : all.games) {
+        if (each.isLauncher() && each.id == game.launcher)
+            return &each;
+    }
+    return nullptr;
+}
+
+QList<Game> Store::games(const QString &place, const QString &search) const {
     QList<Game> found;
-    for (const Game &game : source == Source::Steam ? all.steam : all.games) {
-        if (!game.hidden && game.title.contains(search, Qt::CaseInsensitive))
-            found << game;
+    for (const QList<Game> *list : {&all.games, &all.steam}) {
+        for (const Game &game : *list) {
+            if (!game.hidden && placeOf(game) == place &&
+                game.title.contains(search, Qt::CaseInsensitive))
+                found << game;
+        }
     }
     std::ranges::sort(found, [](const Game &a, const Game &b) {
+        if (a.isLauncher() != b.isLauncher())
+            return a.isLauncher();
         if (a.lastPlayed != b.lastPlayed)
             // one that was never played has no date, which sorts before all others
             return a.lastPlayed.isValid() &&
@@ -108,11 +142,86 @@ void Store::play(const Game &game) {
     QTimer::singleShot(200, this, &Store::look);
 }
 
+bool Store::launcherInTheWay(const Game &game) const {
+    const Game *launcher = launcherOf(game);
+    return !game.watch.isEmpty() && launcher && running(launcher->profileKey());
+}
+
+void Store::playAfterLauncher(const Game &game) {
+    waiting = game.profileKey();
+    stop(*launcherOf(game));
+}
+
+void Store::installLauncher(const LauncherKind &kind, const QString &setup, const QString &prefix) {
+    setups.removeIf([&](const Setup &each) { return each.kind.id == kind.id; });
+    setups << Setup{kind, setup, prefix};
+    continueSetups();
+}
+
+void Store::continueSetups() {
+    for (Setup &setup : setups) {
+        Game any;
+        any.prefix = setup.prefix;
+        any.runner = setup.kind.runner;
+        if (setup.started || download)
+            continue;
+        if (!protonPath(any).isEmpty()) {
+            setup.started = true;
+            QDir().mkpath(setup.prefix);
+            runTool(any, {setup.file});
+            continue;
+        }
+        for (const ProtonMaker &maker : protonMakers()) {
+            if (maker.latest == setup.kind.runner)
+                readReleasesOf(maker);
+        }
+        return;
+    }
+}
+
+bool Store::installing(const QString &kind) const {
+    return std::ranges::any_of(setups, [&](const Setup &each) { return each.kind.id == kind; });
+}
+
+ListProblem Store::addLauncher(const LauncherInstall &install) {
+    const auto kind = std::ranges::find(launcherKinds(), install.kind, &LauncherKind::id);
+    const Added added = add({install.name, install.program, install.prefix, kind->runner});
+    if (added.problem == ListProblem::None)
+        emit launcherAdded(added.id);
+    return added.problem;
+}
+
+QList<LauncherInstall> Store::foundLaunchers(const QStringList &prefixes) const {
+    QList<LauncherInstall> found;
+    for (const QString &prefix : prefixes) {
+        for (const LauncherInstall &install : launchersIn(prefix)) {
+            const bool listed = std::ranges::any_of(all.launchers, [&](const Launcher &launcher) {
+                const Game *entry = game(launcher.id);
+                return launcher.kind == install.kind && entry && entry->prefix == prefix;
+            });
+            if (!listed)
+                found << install;
+        }
+    }
+    return found;
+}
+
 void Store::stop(const Game &game) {
     stopGame(sessions, game.profileKey());
 }
 
 void Store::look() {
+    // a setup says nothing when it is done, so what it makes is looked for
+    for (const Setup setup : QList(setups)) {
+        for (const LauncherInstall &install : foundLaunchers({setup.prefix})) {
+            if (install.kind != setup.kind.id)
+                continue;
+            setups.removeIf([&](const Setup &each) { return each.kind.id == setup.kind.id; });
+            const ListProblem problem = addLauncher(install);
+            if (problem != ListProblem::None)
+                emit failed(explained(problem));
+        }
+    }
     QSet<QString> now = runningGames(sessions);
     if (now == playing)
         return;
@@ -122,6 +231,10 @@ void Store::look() {
     // the time of a game is added when it ends
     if (ended)
         reload();
+    if (const Game *next = game(waiting); next && !launcherInTheWay(*next)) {
+        waiting.clear();
+        play(*next);
+    }
 }
 
 ListProblem Store::writable() const {
@@ -245,8 +358,11 @@ void Store::downloadProton(const ProtonRelease &release, const QString &latest) 
         emit downloadChanged();
         // a game waiting for this Proton can start now
         emit reloaded();
-        if (!problem.isEmpty())
+        if (!problem.isEmpty()) {
+            setups.removeIf([](const Setup &setup) { return !setup.started; });
             emit failed(problem);
+        }
+        continueSetups();
     });
     emit downloadChanged();
     download->start(latest);

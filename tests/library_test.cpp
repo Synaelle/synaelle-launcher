@@ -1,7 +1,11 @@
+// SPDX-License-Identifier: MIT
 // The lists of other programs must be read right and never damaged.
 
+#include "library/collection.h"
 #include "library/goverlay.h"
 #include "library/import.h"
+#include "library/launchers.h"
+#include "library/playtime.h"
 #include "library/releases.h"
 #include "library/shortcut.h"
 #include "library/steam.h"
@@ -47,6 +51,16 @@ const QByteArray RELEASES = R"([
             {"tag_name": "not-safe", "assets": [
                 {"name": "p-x86_64.tar.gz", "browser_download_url": "http:\/\/x/p"},
                 {"name": "p-x86_64.sha512sum", "browser_download_url": "https:\/\/x/sum"}]}])";
+
+/** One field of a message as Battle.net's list holds it. */
+QByteArray field(int number, const QByteArray &bytes) {
+    return QByteArray(1, char(number << 3 | 2)) + char(bytes.size()) + bytes;
+}
+
+QByteArray product(const QByteArray &id, const QByteArray &folder, const QByteArray &part) {
+    const QByteArray settings = field(1, folder) + QByteArray("\x18\x05", 2) + field(13, part);
+    return field(1, field(1, id) + field(2, id) + field(3, settings));
+}
 
 } // namespace
 
@@ -238,6 +252,125 @@ private slots:
         for (const char *text : {"", "{", "\"a", "\"a\" {", "\"a\" }", "} }", "\"a\" \"b"})
             parseVdf(text);
         QVERIFY(parseVdf(QByteArray("\"a\"{").repeated(100000)).inside.size() == 1);
+    }
+
+    /** A prefix with both launchers and their games, as they leave them. */
+    void makeLaunchers() {
+        const QString c = "p/drive_c/";
+        write(c + "Program Files/HoYoPlay/launcher.exe", "");
+        write(c + "Program Files/HoYoPlay/1.20.1.392/ico/hkrpg_global.ico", "");
+        write(c + "Program Files/HoYoPlay/games/Star Rail Games/StarRail.exe", "game");
+        write(c + "Program Files/HoYoPlay/games/Star Rail Games/Crash.exe", "");
+        write(c + "Program Files/HoYoPlay/games/Star Rail Games/StarRail_Data/x", "");
+        write("p/user.reg",
+              "WINE REGISTRY Version 2\n\n[Software\\\\Cognosphere\\\\HYP\\\\1_0] 1796952909\n"
+              "\"InstallPath\"=\"C:\\\\Program Files\\\\HoYoPlay\"\n\n"
+              "[Software\\\\Cognosphere\\\\HYP\\\\1_0\\\\hkrpg_global] 1794734298\n"
+              "\"GameInstallPath\"=\"C:\\\\Program Files\\\\HoYoPlay\\\\games\\\\Star Rail "
+              "Games\"\n\n"
+              "[Software\\\\Cognosphere\\\\HYP\\\\1_0\\\\nap_global] 1794734298\n"
+              "\"GameInstallPath\"=\"C:\\\\Gone\"\n\n[Software\\\\Cognosphere\\\\Star Rail] 1\n"
+              "\"InstallPath\"=\"C:\\\\nonsense\"\n");
+        write(c + "Program Files (x86)/Battle.net/Battle.net.exe", "");
+        write(c + "Program Files (x86)/Battle.net/Battle.net Launcher.exe", "");
+        write("wow/_forever_/Wow.exe", QByteArray(500, 'x'));
+        write("wow/_forever_/BlizzardError.exe", "x");
+        QDir().mkpath(dir->filePath("p/dosdevices"));
+        QFile::link("/", dir->filePath("p/dosdevices/z:"));
+        write(c + "ProgramData/Battle.net/Agent/product.db",
+              product("agent", "C:/x", "") +
+                  product("wowf", ("Z:" + dir->filePath("wow")).toUtf8(), "_forever_"));
+        write(c + "users/me/AppData/Roaming/Battle.net/Battle.net.config",
+              R"({"Games": {"wowf": {"LastPlayed": "1795703467"}, "battle_net": {},
+                  "fenris": {"LastPlayed": "1795000000"}}})");
+    }
+
+    void findsLaunchersAndTheirGames() {
+        makeLaunchers();
+        const QString prefix = dir->filePath("p");
+        const QList<LauncherInstall> found = launchersIn(prefix);
+        QCOMPARE(found.size(), 2);
+
+        const LauncherInstall &hoyo = found[0];
+        QCOMPARE(hoyo.name, "HoYoPlay");
+        QCOMPARE(hoyo.games.size(), 2);
+        QCOMPARE(hoyo.games[0].title, "Honkai: Star Rail");
+        QVERIFY(hoyo.games[0].installed);
+        QVERIFY(hoyo.games[0].program.endsWith("Star Rail Games/StarRail.exe"));
+        QVERIFY(hoyo.games[0].icon.endsWith("1.20.1.392/ico/hkrpg_global.ico"));
+        QCOMPARE(hoyo.games[1].title, "Zenless Zone Zero");
+        QVERIFY(!hoyo.games[1].installed);
+
+        const LauncherInstall &battle = found[1];
+        QCOMPARE(battle.games.size(), 2);
+        QCOMPARE(battle.games[0].title, "Diablo IV");
+        QVERIFY(!battle.games[0].installed);
+        const InsideGame &wow = battle.games[1];
+        QCOMPARE(wow.title, "World of Warcraft: Forever");
+        QVERIFY(wow.installed);
+        QVERIFY(wow.program.endsWith("Battle.net/Battle.net.exe"));
+        QCOMPARE(wow.arguments, QStringList{"--exec=launch_uid wowf"});
+        QCOMPARE(wow.watch, ("z:" + dir->filePath("wow") + "/_forever_").toLower());
+        QVERIFY(wow.icon.endsWith("_forever_/Wow.exe"));
+        QVERIFY(wow.lastPlayed.isValid());
+
+        // half a list is read as far as it goes
+        for (int size = 0; size < 60; ++size) {
+            write("p/drive_c/ProgramData/Battle.net/Agent/product.db",
+                  product("wowf", "Z:/x", "_forever_").left(size));
+            launchersIn(prefix);
+        }
+        QVERIFY(launchersIn(dir->filePath("nothing")).isEmpty());
+    }
+
+    void putsGamesInsideTheirLauncher() {
+        makeLaunchers();
+        const QByteArray prefix = dir->filePath("p").toUtf8();
+        // the way to the game through a link, in a prefix of its own
+        QFile::link(dir->filePath("p/drive_c/Program Files/HoYoPlay/games/Star Rail Games"),
+                    dir->filePath("rail"));
+        write("data/faugus-launcher/games.json",
+              R"([{"gameid": "hoyo", "title": "Hoyo", "runner": "GE", "prefix": ")" + prefix +
+                  R"(", "path": ")" + prefix + R"(/drive_c/Program Files/HoYoPlay/launcher.exe"},
+                  {"gameid": "rail", "title": "My Rail", "playtime": 60, "prefix": "/own", "path": ")" +
+                  dir->filePath("rail").toUtf8() + R"(/StarRail.exe"},
+                  {"gameid": "wow", "title": "WoW", "launch_arguments": "game-performance",
+                   "runner": "GE", "prefix": ")" +
+                  prefix + R"(", "path": ")" + prefix +
+                  R"(/drive_c/Program Files (x86)/Battle.net/Battle.net Launcher.exe"},
+                  {"gameid": "other", "title": "Other", "prefix": "/o", "path": "/o.exe"}])");
+        const Places places{dir->filePath("data"), dir->filePath("config"), dir->path()};
+        QVERIFY(addPlayRecord(places.config, "wow:wowf", 100, QDateTime::currentDateTime()));
+        QVERIFY(addPlayRecord(places.config, "wow:wowf", 20, QDateTime::currentDateTime()));
+        const Collection all = readCollection(places);
+        QCOMPARE(all.launchers.size(), 2);
+        QHash<QString, Game> games;
+        for (const Game &game : all.games)
+            games[game.id] = game;
+        QVERIFY(games["hoyo"].isLauncher() && games["wow"].isLauncher());
+        QCOMPARE(games["wow"].title, "Battle.net");
+        // the one with an entry keeps it, and is not there twice
+        QCOMPARE(games["rail"].launcher, "hoyo");
+        QCOMPARE(games["rail"].title, "My Rail");
+        QCOMPARE(games["rail"].prefix, "/own");
+        QVERIFY(!games.contains("hoyo:hkrpg_global"));
+        QCOMPARE(games["other"].launcher, "");
+        const Game wow = games["wow:wowf"];
+        QCOMPARE(wow.launcher, "wow");
+        QCOMPARE(wow.playedSeconds, 120);
+        QCOMPARE(wow.prefix, dir->filePath("p"));
+        QVERIFY(isProfileKey(wow.profileKey().toStdString()));
+
+        const Folders folders{dir->filePath("profiles").toStdString(), {}, {}};
+        adoptOptions(all, places, folders, true);
+        QVERIFY(loadProfile(folders, "wow:wowf")->profile.gamePerformance);
+
+        write("data/Steam/compatibilitytools.d/GE/proton", "");
+        const UmuLaunch launch = umuLaunch(wow, {}, places.protonFolders());
+        QCOMPARE(launch.problem, "");
+        QCOMPARE(launch.command.last(), "--exec=launch_uid wowf");
+        QVERIFY(umuLaunch(games["wow:fenris"], {}, places.protonFolders())
+                    .problem.contains("PLAY-NOT-INSTALLED"));
     }
 
     void readsReleases() {

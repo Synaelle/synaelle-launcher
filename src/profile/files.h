@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Where profiles, logs and written MangoHud settings live, and reading and
 // writing small files without leaving a half written one behind.
 

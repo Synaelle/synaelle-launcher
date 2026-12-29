@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The game list of Faugus Launcher, read and added to where it is. Faugus
 // drops every field it does not know when it saves, so nothing of ours is
 // written there, and it rewrites the whole list from memory, so the list is

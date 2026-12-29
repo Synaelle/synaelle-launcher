@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The Proton versions and Wine prefixes on this computer, and the pictures
 // inside Windows programs.
 

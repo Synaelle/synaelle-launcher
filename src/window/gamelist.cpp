@@ -1,7 +1,9 @@
+// SPDX-License-Identifier: MIT
 // The list of games, see gamelist.h.
 
 #include "window/gamelist.h"
 
+#include "library/tools.h"
 #include "window/look.h"
 
 #include <QDateTime>
@@ -73,10 +75,19 @@ public:
 } // namespace
 
 QPixmap gameIcon(const QString &path, int size, qreal ratio) {
-    QImageReader reader(path);
-    // Steam's pictures do not always hold what their name says
-    reader.setDecideFormatFromContent(true);
-    QImage image = path.isEmpty() ? QImage() : reader.read();
+    QImage image;
+    if (path.endsWith(QLatin1String(".exe"), Qt::CaseInsensitive)) {
+        image = programIcon(path);
+    } else if (!path.isEmpty()) {
+        QImageReader reader(path);
+        // Steam's pictures do not always hold what their name says
+        reader.setDecideFormatFromContent(true);
+        // an .ico holds the same picture in several sizes
+        do {
+            if (const QImage next = reader.read(); next.width() > image.width())
+                image = next;
+        } while (reader.jumpToNextImage());
+    }
     if (image.isNull())
         return lucide("app-window", colors().textMuted, size);
     const int wanted = qRound(size * ratio);

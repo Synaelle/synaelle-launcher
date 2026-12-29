@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // A game being played. A small process of its own stays with the game, so
 // closing the launcher neither stops the game nor loses its play time.
 

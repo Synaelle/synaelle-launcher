@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Options from Faugus, see import.h.
 
 #include "library/import.h"

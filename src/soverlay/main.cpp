@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // soverlay, the command put in front of a game in any launcher. It finds the
 // game's options, applies them and becomes the game. Whatever goes wrong with
 // the options, the game still starts.

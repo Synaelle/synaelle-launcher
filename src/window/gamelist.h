@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The list of games at the side, each with its icon and a line of what
 // matters about it.
 

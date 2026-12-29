@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // What options become at launch, see launch.h.
 
 #include "profile/launch.h"

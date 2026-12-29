@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The options one by one, to compare a game with the global profile and to
 // put a single one back.
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The game list of Faugus Launcher, see faugus.h.
 
 #include "library/faugus.h"

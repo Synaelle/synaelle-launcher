@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The small controls, see controls.h.
 
 #include "window/controls.h"

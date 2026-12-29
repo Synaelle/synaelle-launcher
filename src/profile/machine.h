@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // What this computer has that a launch depends on.
 
 #pragma once

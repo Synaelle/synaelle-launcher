@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The games Steam has installed, see steam.h.
 
 #include "library/steam.h"

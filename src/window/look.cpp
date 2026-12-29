@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The palettes and the style sheet built from them, see look.h.
 
 #include "window/look.h"

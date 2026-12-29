@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Profiles and other small files, see files.h.
 
 #include "profile/files.h"

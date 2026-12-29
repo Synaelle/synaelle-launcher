@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Starting a game through umu, see umu.h.
 
 #include "library/umu.h"
@@ -46,6 +47,10 @@ UmuLaunch umuLaunch(const Game &game, const FaugusDefaults &defaults,
         launch.problem = QStringLiteral("Start this store game from Faugus (PLAY-STORE-GAME)");
         return launch;
     }
+    if (!game.installed) {
+        launch.problem = QStringLiteral("Not installed (PLAY-NOT-INSTALLED)");
+        return launch;
+    }
     if (!QFileInfo::exists(game.path)) {
         launch.problem = QStringLiteral("File not found (PLAY-NOT-FOUND)");
         return launch;
@@ -68,7 +73,9 @@ UmuLaunch umuLaunch(const Game &game, const FaugusDefaults &defaults,
         return launch;
     }
     launch.variables = {
-        {"WINEPREFIX", game.prefix}, {"PROTONPATH", proton}, {"GAMEID", umuId(game.id)}};
-    launch.command = {"umu-run", game.path};
+        {"WINEPREFIX", game.prefix},
+        {"PROTONPATH", proton}, // one inside a launcher runs with the fixes of its launcher
+        {"GAMEID", umuId(game.id.section(':', 0, 0))}};
+    launch.command = QStringList{"umu-run", game.path} + game.arguments;
     return launch;
 }

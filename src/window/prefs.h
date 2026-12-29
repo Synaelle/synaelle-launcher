@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The few choices about the launcher itself.
 
 #pragma once

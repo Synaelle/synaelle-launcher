@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The launch options of one game as text, see profile.h.
 
 #include "profile/profile.h"

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // What MangoHud will look like, drawn with sample numbers.
 
 #pragma once

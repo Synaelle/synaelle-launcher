@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Steam's text format, in which it keeps its libraries and installed games.
 
 #pragma once

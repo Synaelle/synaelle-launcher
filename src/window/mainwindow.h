@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The main window: the games at the side, one of them on the page.
 
 #pragma once
@@ -5,6 +6,7 @@
 #include "window/prefs.h"
 #include "window/store.h"
 
+#include <QHash>
 #include <QWidget>
 
 class GameList;
@@ -13,7 +15,7 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 class QSystemTrayIcon;
-class Segments;
+class PlaceBar;
 
 class MainWindow : public QWidget {
     Q_OBJECT
@@ -31,6 +33,9 @@ protected:
 private:
     QWidget *side();
     void fill();
+    void openPlace(const QString &id);
+    void showPlaces();
+    void showAddMenu(QWidget *button);
     void openGame(const QString &key);
     void openGlobal();
     void add(const QString &file = {});
@@ -39,11 +44,12 @@ private:
 
     Store *store;
     Prefs prefs;
-    Source source = Source::Faugus;
+    /** The place that is open, see Store::games. */
+    QString place = QStringLiteral("games");
     /** The game last open in each tab, to come back to it. */
-    QString chosen[2];
+    QHash<QString, QString> chosen;
 
-    Segments *sources;
+    PlaceBar *places;
     QLineEdit *search;
     QLabel *searchIcon;
     GameList *list;

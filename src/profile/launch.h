@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // What the options of a game become when it starts: environment variables,
 // programs in front of the command, and settings for MangoHud.
 

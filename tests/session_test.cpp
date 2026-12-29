@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The real launcher playing a script in place of umu: a game must be found
 // while it runs, stop with all it started, and have its time counted.
 
@@ -5,6 +6,7 @@
 #include "library/session.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QProcess>
 #include <QTemporaryDir>
@@ -98,6 +100,27 @@ private slots:
         QVERIFY(runningGames(sessions).isEmpty());
         QVERIFY(QFile::exists(home.filePath("saved")));
         QVERIFY(alive("browser.pid"));
+    }
+
+    void followsAGameItsLauncherStarts() {
+        // a launcher that is open already: the call ends, the game comes later
+        // and from elsewhere, then the launcher stays
+        Game game;
+        game.id = "net:wowf";
+        game.path = "/x/Battle.net.exe";
+        game.watch = "z:/wow/_f_";
+        UmuLaunch launch;
+        launch.folder = home.path();
+        launch.command = {"bash", "-c",
+                          "(sleep 1; exec -a 'Z:\\wow\\_f_\\Wow.exe' sleep 3) & exit 0"};
+        QElapsedTimer time;
+        time.start();
+        const Played played =
+            playGame(sessions, game, launch, QFileInfo(LAUNCHER).path() + "/soverlay");
+        // only while the game itself was there, without the wait around it
+        QVERIFY2(played.seconds >= 1 && played.seconds <= 4,
+                 qPrintable(QString::number(played.seconds)));
+        QVERIFY(time.elapsed() > 7000 && time.elapsed() < 15000);
     }
 
     void forgetsANoteLeftBehind() {

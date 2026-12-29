@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The real soverlay program, starting a script in place of a game.
 
 #include "profile/files.h"

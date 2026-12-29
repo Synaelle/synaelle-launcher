@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // What this computer has, see machine.h.
 
 #include "profile/machine.h"

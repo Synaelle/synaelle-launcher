@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Reading and writing the choices, see prefs.h.
 
 #include "window/prefs.h"

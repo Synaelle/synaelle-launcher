@@ -1,8 +1,10 @@
+// SPDX-License-Identifier: MIT
 // The commands, see commands.h.
 
 #include "app/commands.h"
 
 #include "library/collection.h"
+#include "library/playtime.h"
 #include "library/session.h"
 #include "library/umu.h"
 #include "profile/text.h"
@@ -95,8 +97,12 @@ int play(const QString &id) {
         return 1;
     }
     if (played.seconds > 0) {
+        const QDateTime now = QDateTime::currentDateTime();
         const ListProblem problem =
-            addPlayTime(collection.install.list, id, played.seconds, QDateTime::currentDateTime());
+            game->source != Source::Inside
+                ? addPlayTime(collection.install.list, id, played.seconds, now)
+            : addPlayRecord(places.config, id, played.seconds, now) ? ListProblem::None
+                                                                    : ListProblem::NotWritten;
         if (problem != ListProblem::None)
             err() << "Play time not saved (" << problemCode(problem) << ")\n";
     }

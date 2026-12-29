@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // One game or the global profile, see page.h.
 
 #include "window/page.h"
@@ -112,10 +113,22 @@ QWidget *Page::header() {
         const Game *game = this->store->game(shown);
         if (!game)
             return;
-        if (this->store->running(shown))
+        if (this->store->running(shown)) {
             this->store->stop(*game);
-        else
+        } else if (const Game *launcher = this->store->launcherOf(*game);
+                   launcher && !game->installed) {
+            this->store->play(*launcher);
+        } else if (this->store->launcherInTheWay(*game)) {
+            // the game gets what its launcher was started with
+            const QString name = launcher->title;
+            if (confirmed(this, tr("Restart %1?").arg(name),
+                          tr("It is open, so %1 would not get its own options.").arg(game->title),
+                          tr("Restart")))
+                if (const Game *still = this->store->game(shown))
+                    this->store->playAfterLauncher(*still);
+        } else {
             this->store->play(*game);
+        }
     });
     line->addWidget(play);
     return box;
@@ -251,8 +264,10 @@ void Page::open(const QString &key) {
     const Profile global = store->options({});
     const Profile profile = store->options(key);
 
-    for (QWidget *part : std::initializer_list<QWidget *>{icon, more, play, foot, detail})
+    for (QWidget *part : std::initializer_list<QWidget *>{icon, more, play, detail})
         part->setVisible(game);
+    // one inside a launcher is only started from here
+    foot->setVisible(game && game->source != Source::Inside);
     globalLink->setVisible(game && width() >= 640);
     title->setText(game ? game->title : tr("Global profile"));
     setAccessibleName(title->text());
@@ -273,7 +288,8 @@ void Page::open(const QString &key) {
         line->setText(soverlayWord() + (own ? " run " + game->profileKey() : " %command%"));
     }
 
-    const QString proton = own ? store->protonPath(*game) : QString();
+    const bool windows = game && game->source != Source::Steam;
+    const QString proton = windows ? store->protonPath(*game) : QString();
     const Subject subject{profile, game ? &global : nullptr, proton, !fastCores().empty()};
     launch->show(subject);
     hud->show(subject);
@@ -335,8 +351,12 @@ void Page::showRunning() {
     if (!game)
         return;
     const bool running = store->running(shown);
-    const QString problem = running ? QString() : store->obstacle(*game);
+    const Game *launcher = store->launcherOf(*game);
+    const bool open = launcher && !game->installed;
+    const QString problem = running || open ? QString() : store->obstacle(*game);
     QStringList facts;
+    if (open)
+        facts << tr("Not installed");
     for (const QString &fact : {playedTime(*game), playedDay(*game)}) {
         if (!fact.isEmpty())
             facts << fact;
@@ -347,7 +367,7 @@ void Page::showRunning() {
                                          : facts.join(" • "));
     detail->setProperty("bad", !problem.isEmpty());
     detail->setProperty("muted", problem.isEmpty());
-    play->setText(running ? tr("Stop") : tr("Play"));
+    play->setText(running ? tr("Stop") : open ? tr("Open %1").arg(launcher->title) : tr("Play"));
     play->setProperty("primary", !running);
     play->setEnabled(problem.isEmpty());
     for (QWidget *changed : std::initializer_list<QWidget *>{detail, play}) {
@@ -377,7 +397,9 @@ void Page::showMenu() {
     const bool own = copy.source == Source::Faugus;
     QMenu menu(this);
     menu.addAction(tr("Open folder"), this, [&copy, own] {
-        const QString folder = own ? QFileInfo(copy.path).path() : copy.path;
+        // a launcher starts some, and their own program is where the icon is
+        const QString program = copy.watch.isEmpty() ? copy.path : copy.icon;
+        const QString folder = copy.source == Source::Steam ? copy.path : QFileInfo(program).path();
         QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
     });
     if (own) {

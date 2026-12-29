@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The options GOverlay has for a game, to start from them here.
 
 #pragma once

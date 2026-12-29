@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Turning the options a game already has in Faugus into a profile.
 
 #pragma once

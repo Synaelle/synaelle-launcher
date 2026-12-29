@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Downloading Proton versions, see releases.h.
 
 #include "library/releases.h"

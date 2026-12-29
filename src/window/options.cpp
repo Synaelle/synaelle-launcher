@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The pages of options, see options.h.
 
 #include "window/options.h"
