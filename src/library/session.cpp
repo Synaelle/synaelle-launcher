@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QThread>
 
 #include <cerrno>
 #include <csignal>
@@ -25,14 +26,18 @@ QByteArray readAll(const QString &path) {
     return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
 }
 
-void signalGame(const QByteArray &mark, int signal) {
+/** Signals everything the game started, and says whether there was anything.
+ * Signal 0 only looks. */
+bool signalGame(const QByteArray &mark, int signal) {
+    bool found = false;
     const QDir processes(QStringLiteral("/proc"));
     for (const QString &name : processes.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
         bool isProcess = false;
         const pid_t pid = name.toInt(&isProcess);
         if (isProcess && readAll(processes.filePath(name + "/environ")).split('\0').contains(mark))
-            kill(pid, signal);
+            found = kill(pid, signal) == 0 || found;
     }
+    return found;
 }
 
 // a number can belong to another program by now
@@ -123,9 +128,13 @@ Played playGame(const QString &folder, const Game &game, const UmuLaunch &launch
             signalGame(mark, SIGKILL);
         }
     }
-    // what a stopped game left behind, such as Wine's own services
-    if (stopping.isValid())
-        signalGame(mark, SIGKILL);
+    // Wine's own services end a little later: they still save the registry,
+    // where some games keep their settings
+    while (stopping.isValid() && signalGame(mark, 0)) {
+        if (stopping.hasExpired(PATIENCE_MS))
+            signalGame(mark, SIGKILL);
+        QThread::msleep(100);
+    }
     sigprocmask(SIG_SETMASK, &before, nullptr);
     QFile::remove(note);
     const int code = child < 0 ? 126 : WIFEXITED(status) ? WEXITSTATUS(status) : 128 + SIGTERM;

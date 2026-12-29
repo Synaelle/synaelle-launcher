@@ -55,11 +55,15 @@ private slots:
               R"([{"gameid": "one", "title": "One", "path": "~/games/Game.exe", "prefix": "~/p",
                    "runner": "GE", "playtime": 100}])");
         // a game with a helper of its own that ignores a polite request
-        write("bin/umu-run",
-              "#!/bin/sh\necho $$ > ~/game.pid\n"
-              "sh -c 'trap \"\" TERM; echo $$ > ~/helper.pid; while :; do sleep 0.2; done' &\n"
-              "if [ -e ~/short ]; then sleep 1.2; kill -9 $!; exit 3; fi\nwait\n",
-              true);
+        write(
+            "bin/umu-run",
+            "#!/bin/sh\necho $$ > ~/game.pid\n"
+            "sh -c 'trap \"\" TERM; echo $$ > ~/helper.pid; while :; do sleep 0.2; done' &\n"
+            // and one that saves something on its way out, as Wine does
+            "sh -c 'trap \"sleep 0.6; echo yes > ~/saved; exit\" TERM; while :; do sleep 0.1; "
+            "done' &\n"
+            "if [ -e ~/short ]; then sleep 1.2; kill -9 $(cat ~/helper.pid) $!; exit 3; fi\nwait\n",
+            true);
     }
 
     void countsTheTimeAndPassesTheCode() {
@@ -90,6 +94,7 @@ private slots:
         QVERIFY(launcher.waitForFinished(12000));
         QTRY_VERIFY(!alive("helper.pid") && !alive("game.pid"));
         QVERIFY(runningGames(sessions).isEmpty());
+        QVERIFY(QFile::exists(home.filePath("saved")));
     }
 
     void forgetsANoteLeftBehind() {
