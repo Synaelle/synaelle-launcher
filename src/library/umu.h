@@ -25,6 +25,14 @@ QString umuId(const QString &gameId);
  * not installed. `compatibilityFolders` are those Steam looks in. */
 QString protonFolder(const QString &runner, const QStringList &compatibilityFolders);
 
+/** The Proton of a game that has none chosen. The one set for all games, but
+ * DW-Proton for gacha games, whose anti-cheat only it is made for. They are
+ * known by their title and by where they are. */
+QString usualRunner(const QString &title, const QString &path, const FaugusDefaults &defaults);
+
+/** The Proton of a game: the chosen one, else its usual one. */
+QString runnerOf(const Game &game, const FaugusDefaults &defaults);
+
 /** How Proton enters a prefix. It waits for the prefix to be free by default,
  * which would hold a game back for as long as its open launcher runs. So it
  * joins when the same Proton is at work there already. */

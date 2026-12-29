@@ -6,6 +6,9 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
+
+#include <algorithm>
 
 namespace {
 
@@ -40,6 +43,28 @@ QString protonFolder(const QString &runner, const QStringList &compatibilityFold
             return path;
     }
     return {};
+}
+
+QString usualRunner(const QString &title, const QString &path, const FaugusDefaults &defaults) {
+    // letters and digits only, in small letters
+    static const QStringList GACHA = {
+        // of HoYoverse, whose Chinese programs have names of their own
+        "hoyoplay", "genshinimpact", "yuanshen", "starrail", "zenlesszonezero", "honkaiimpact",
+        "bh3exe", "tearsofthemis",
+        // of others
+        "wutheringwaves", "punishinggrayraven", "arknights", "endfield", "nikke",
+        "nevernesstoeverness", "girlsfrontline", "gf2exilium", "bluearchive", "reverse1999",
+        "duetnightabyss", "snowbreak", "toweroffantasy", "aniimo"};
+    static const QRegularExpression OTHER(QStringLiteral("[^a-z0-9]"));
+    const QString words = (title + '/' + path).toLower().remove(OTHER);
+    const bool gacha =
+        std::ranges::any_of(GACHA, [&](const QString &name) { return words.contains(name); });
+    return gacha ? QStringLiteral("DW-Proton Latest") : defaults.runner;
+}
+
+QString runnerOf(const Game &game, const FaugusDefaults &defaults) {
+    const bool usual = game.runner.isEmpty() || game.runner == QLatin1String("Default");
+    return usual ? usualRunner(game.title, game.path, defaults) : game.runner;
 }
 
 QString protonVerb(const QString &prefix, const QString &proton) {
@@ -83,9 +108,7 @@ UmuLaunch umuLaunch(const Game &game, const FaugusDefaults &defaults,
         launch.command = {game.path};
         return launch;
     }
-    const QString runner = game.runner.isEmpty() || game.runner == QLatin1String("Default")
-                               ? defaults.runner
-                               : game.runner;
+    const QString runner = runnerOf(game, defaults);
     const QString proton = protonFolder(runner, compatibilityFolders);
     if (proton.isEmpty()) {
         launch.problem = QStringLiteral("%1 is not installed (PLAY-NO-PROTON)").arg(runner);

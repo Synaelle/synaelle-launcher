@@ -3,6 +3,7 @@
 
 #include "window/dialogs.h"
 
+#include "library/umu.h"
 #include "window/controls.h"
 
 #include <QApplication>
@@ -177,8 +178,18 @@ QString addGame(QWidget *parent, Store *store, const Prefs &prefs, const QString
         prefix->addItem(shortened(path), path);
     auto *runner = new Choice(Store::tr("Proton"));
     runner->setMinimumWidth(340);
-    fillRunners(runner, store,
-                prefs.runner.isEmpty() ? store->collection().defaults.runner : prefs.runner);
+    bool picked = false;
+    QObject::connect(runner, &QComboBox::activated, &box, [&] { picked = true; });
+    const auto suggestRunner = [&] {
+        if (picked)
+            return;
+        FaugusDefaults defaults = store->collection().defaults;
+        if (!prefs.runner.isEmpty())
+            defaults.runner = prefs.runner;
+        runner->clear();
+        fillRunners(runner, store, usualRunner(name->text(), file->text(), defaults));
+    };
+    suggestRunner();
 
     box.all->addWidget(new Row(Store::tr("File"), fileBox));
     box.all->addWidget(new Row(Store::tr("Name"), name));
@@ -191,6 +202,7 @@ QString addGame(QWidget *parent, Store *store, const Prefs &prefs, const QString
 
     const auto check = [&] {
         add->setEnabled(!name->text().trimmed().isEmpty() && QFileInfo(file->text()).isFile());
+        suggestRunner();
     };
     const auto suggest = [&] {
         // the folder says more than names such as Launcher.exe

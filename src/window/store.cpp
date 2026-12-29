@@ -402,8 +402,7 @@ ListProblem Store::setIcon(const Game &game, const QImage &picture) {
 }
 
 QString Store::protonPath(const Game &game) const {
-    const bool usual = game.runner.isEmpty() || game.runner == QLatin1String("Default");
-    return protonFolder(usual ? all.defaults.runner : game.runner, places.protonFolders());
+    return protonFolder(runnerOf(game, all.defaults), places.protonFolders());
 }
 
 QStringList Store::prefixFolders(const QString &forNew) const {

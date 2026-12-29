@@ -452,6 +452,26 @@ private slots:
         QCOMPARE(words[0], "/opt/my apps/run");
     }
 
+    void givesGachaGamesTheirOwnProton() {
+        FaugusDefaults defaults;
+        defaults.runner = "Proton-CachyOS Latest";
+        Game game;
+        const auto runner = [&](const QString &title, const QString &path, const QString &chosen) {
+            game.title = title;
+            game.path = path;
+            game.runner = chosen;
+            return runnerOf(game, defaults);
+        };
+        QCOMPARE(runner("Genshin Impact", "/g/GenshinImpact.exe", "Default"), "DW-Proton Latest");
+        QCOMPARE(runner("Mine", "/g/Wuthering Waves/launcher.exe", ""), "DW-Proton Latest");
+        QCOMPARE(runner("GODDESS OF VICTORY: NIKKE", "/g/a.exe", ""), "DW-Proton Latest");
+        QCOMPARE(runner("SEVENDAYS", "/g/Game.exe", "Default"), "Proton-CachyOS Latest");
+        QCOMPARE(runner("World of Warcraft", "/g/Battle.net.exe", ""), "Proton-CachyOS Latest");
+        // what the person chose stays
+        QCOMPARE(runner("Genshin Impact", "/g/GenshinImpact.exe", "Proton-GE Latest"),
+                 "Proton-GE Latest");
+    }
+
     void startsAGameTheWayFaugusDoes() {
         const QString exe = write("game/Game.exe", "");
         write("tools/Proton-GE Latest/proton", "");

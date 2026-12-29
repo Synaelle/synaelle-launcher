@@ -4,6 +4,7 @@
 #include "window/page.h"
 
 #include "library/shortcut.h"
+#include "library/umu.h"
 #include "profile/machine.h"
 #include "window/dialogs.h"
 #include "window/gamelist.h"
@@ -311,7 +312,7 @@ void Page::open(const QString &key) {
     if (own) {
         const QSignalBlocker quiet(runner);
         runner->clear();
-        const QString usual = store->collection().defaults.runner;
+        const QString usual = usualRunner(game->title, game->path, store->collection().defaults);
         runner->addItem(usual.isEmpty() ? tr("Default") : tr("Default • %1").arg(usual), "Default");
         for (const Proton &version : store->protons())
             runner->addItem(version.name, runnerName(version));
