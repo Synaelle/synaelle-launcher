@@ -1,0 +1,71 @@
+// The right side of the window: one game, or the global profile.
+
+#pragma once
+
+#include "window/options.h"
+#include "window/store.h"
+
+#include <QWidget>
+
+#include <optional>
+
+class QPushButton;
+class QStackedWidget;
+
+class Page : public QWidget {
+    Q_OBJECT
+
+public:
+    explicit Page(Store *store, QWidget *parent = nullptr);
+
+    /** Shows a game, or the global profile for an empty key. */
+    void open(const QString &key);
+    QString key() const { return shown; }
+    /** Drawn again in the colours of another look. */
+    void refresh();
+
+signals:
+    void globalWanted();
+
+protected:
+    void resizeEvent(QResizeEvent *event) override;
+
+private:
+    enum Tab { Options, Overlay, ProtonTab, TabCount };
+
+    QWidget *header();
+    QWidget *tabs();
+    QWidget *protonPage();
+    QWidget *footer();
+    void change(const OptionPage::Change &change);
+    void openTab(int tab);
+    void showMenu();
+    void showRunning();
+    void tool(const QStringList &command);
+    void runFile();
+    void pickIcon();
+    void makeShortcut();
+    void report(ListProblem problem);
+
+    Store *store;
+    QString shown;
+    /** What Copy from Global replaced, until the next change. */
+    std::optional<Profile> replaced;
+
+    QLabel *icon;
+    ShortLabel *title;
+    QLabel *detail;
+    QToolButton *more;
+    QPushButton *play;
+    QList<QPushButton *> tabButtons;
+    QPushButton *copyGlobal;
+    QPushButton *globalLink;
+    QStackedWidget *pages;
+    LaunchOptions *launch;
+    HudOptions *hud;
+    Choice *runner;
+    ShortLabel *prefix;
+    QWidget *foot;
+    QLabel *footName;
+    ShortLabel *line;
+};

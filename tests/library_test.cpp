@@ -1,0 +1,246 @@
+// The lists of other programs must be read right and never damaged.
+
+#include "library/goverlay.h"
+#include "library/import.h"
+#include "library/steam.h"
+#include "library/umu.h"
+#include "library/vdf.h"
+
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QTemporaryDir>
+#include <QTest>
+
+namespace {
+
+const QByteArray LIST = R"([
+    {"gameid": "battlenet", "title": "World of Warcraft: Forever", "path": "~/wow/Launcher.exe",
+     "prefix": "~/Faugus/battlenet", "runner": "Proton-GE Latest", "playtime": 140641,
+     "last_played": "2026-12-29T06:59:08.438144", "lossless_flow": 100.0,
+     "launch_arguments": "PROTON_DISCORD_BRIDGE=1\ngame-performance",
+     "game_arguments": "/home/me/.local/share/goverlay/gameconfig/global/bgmod",
+     "category": ["mmo"], "hidden": false, "epic_app": "", "a_newer_field": {"kept": true}},
+    {"gameid": "quail", "title": "Quail", "path": "", "epic_app": "Quail"}
+])";
+
+} // namespace
+
+class LibraryTest : public QObject {
+    Q_OBJECT
+
+    std::unique_ptr<QTemporaryDir> dir;
+
+    QString write(const QString &name, const QByteArray &bytes) {
+        const QString path = dir->filePath(name);
+        QDir().mkpath(QFileInfo(path).path());
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size())
+            qFatal("could not write %s", qPrintable(path));
+        return path;
+    }
+
+    static QByteArray bytesOf(const QString &path) {
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly))
+            qFatal("could not read %s", qPrintable(path));
+        return file.readAll();
+    }
+
+private slots:
+    void init() { dir = std::make_unique<QTemporaryDir>(); }
+
+    void readsTheFaugusList() {
+        const QList<Game> games = readFaugusList(write("games.json", LIST)).games();
+        QCOMPARE(games.size(), 2);
+        QCOMPARE(games[0].profileKey(), "battlenet");
+        QCOMPARE(games[0].path, QDir::homePath() + "/wow/Launcher.exe");
+        QCOMPARE(games[0].playedSeconds, 140641);
+        QCOMPARE(games[0].lastPlayed.date(), QDate(2026, 12, 29));
+        QCOMPARE(games[0].categories, QStringList{"mmo"});
+        QVERIFY(!games[0].fromStore);
+        QVERIFY(games[1].fromStore);
+    }
+
+    void refusesABrokenList() {
+        QCOMPARE(readFaugusList(dir->filePath("none.json")).problem, ListProblem::NotFound);
+        const QString path = write("games.json", "[{\"gameid\": ");
+        const FaugusList list = readFaugusList(path);
+        QCOMPARE(list.problem, ListProblem::Unreadable);
+        QCOMPARE(addFaugusGame(list, {"New", "/x.exe", "/p", "Default"}).problem,
+                 ListProblem::Unreadable);
+        QCOMPARE(bytesOf(path), "[{\"gameid\": ");
+    }
+
+    void addsAGameAndKeepsTheRest() {
+        const QString path = write("games.json", LIST);
+        const FaugusList before = readFaugusList(path);
+        const Added added = addFaugusGame(before, {"Quail!", "/q.exe", "/p", "Default"});
+        QCOMPARE(added.problem, ListProblem::None);
+        QCOMPARE(added.id, "quail-2");
+        const FaugusList after = readFaugusList(path);
+        QCOMPARE(after.entries.size(), 3);
+        QCOMPARE(after.entries[0], before.entries[0]);
+        QCOMPARE(after.entries[1], before.entries[1]);
+        QCOMPARE(after.entries[2]["gameid"].toString(), "quail-2");
+        QCOMPARE(bytesOf(path + ".before-synaelle"), LIST);
+    }
+
+    void neverWritesOverAnotherProgram() {
+        const QString path = write("games.json", LIST);
+        const FaugusList list = readFaugusList(path);
+        write("games.json", "[]");
+        QCOMPARE(addFaugusGame(list, {"New", "/x.exe", "/p", ""}).problem,
+                 ListProblem::ChangedOnDisk);
+        QCOMPARE(removeFaugusGame(list, "quail"), ListProblem::ChangedOnDisk);
+        QCOMPARE(bytesOf(path), "[]");
+    }
+
+    void changesOneGameAndLeavesTheOthers() {
+        const QString path = write("games.json", LIST);
+        const FaugusList before = readFaugusList(path);
+        QCOMPARE(changeFaugusGame(before, "quail", {{"runner", "GE"}}), ListProblem::None);
+        const QDateTime ended = QDateTime::fromString("2026-12-30T10:00:00", Qt::ISODate);
+        QCOMPARE(addPlayTime(path, "quail", 90, ended), ListProblem::None);
+        QCOMPARE(addPlayTime(path, "quail", 30, ended), ListProblem::None);
+        FaugusList after = readFaugusList(path);
+        QCOMPARE(after.entries[0], before.entries[0]);
+        QCOMPARE(after.entry("quail")["runner"].toString(), "GE");
+        QCOMPARE(after.games()[1].playedSeconds, 120);
+        QCOMPARE(after.games()[1].lastPlayed, ended);
+        QCOMPARE(removeFaugusGame(after, "quail"), ListProblem::None);
+        QCOMPARE(readFaugusList(path).entries.size(), 1);
+    }
+
+    void startsAListWhereThereIsNone() {
+        const QString path = usualFaugusInstall(dir->filePath("new"), "/c").list;
+        QCOMPARE(addFaugusGame(readFaugusList(path), {"First", "/f.exe", "/p", ""}).id, "first");
+        QCOMPARE(readFaugusList(path).games().size(), 1);
+    }
+
+    void noticesFaugusRunning() {
+        write("proc/10/cmdline", QByteArray("python3\0-m\0faugus.runner\0", 26));
+        write("proc/self/cmdline", QByteArray("python3\0-m\0faugus.launcher\0", 28));
+        QVERIFY(!faugusRunning(dir->filePath("proc")));
+        write("proc/11/cmdline", QByteArray("python3\0-m\0faugus.launcher\0", 28));
+        QVERIFY(faugusRunning(dir->filePath("proc")));
+    }
+
+    void prefersTheFork() {
+        write("data/faugus-launcher/games.json", "[]");
+        QCOMPARE(faugusInstalls(dir->filePath("data"), "/c").size(), 1);
+        write("data/faugus-launcher-se/games.json", "[]");
+        const auto installs = faugusInstalls(dir->filePath("data"), "/c");
+        QCOMPARE(installs.first().config, "/c/faugus-launcher-se/config.json");
+    }
+
+    void takesOverFaugusOptions() {
+        const FaugusList list = readFaugusList(write("games.json", LIST));
+        Profile goverlay;
+        goverlay.wayland = true;
+        QJsonObject entry = list.entry("battlenet");
+        const Imported options = importedOptions(entry, {"PROTON_LOCAL_SHADER_CACHE=1"}, goverlay);
+        QVERIFY(options.profile.localShaderCache);
+        // a game that never had it does not start with it all of a sudden
+        QVERIFY(!options.profile.wayland);
+        entry["goverlay"] = "global";
+        QVERIFY(importedOptions(entry, {}, goverlay).profile.wayland);
+        QVERIFY(options.profile.gamePerformance);
+        QVERIFY(options.profile.discordBridge);
+        QVERIFY(options.profile.arguments.empty());
+        QCOMPARE(options.notes.size(), 1);
+    }
+
+    void keepsUnknownVariablesAsTyped() {
+        Profile profile;
+        const QStringList others = applyLaunchWords(
+            profile, {"DXVK_ASYNC=1", "PROTON_ENABLE_WAYLAND=0", "gamemoderun", "MANGOHUD=1"});
+        QCOMPARE(others, QStringList{"gamemoderun"});
+        QVERIFY(profile.variables == std::vector<std::string>{"DXVK_ASYNC=1"});
+        QVERIFY(profile.overlay);
+    }
+
+    void readsGoverlay() {
+        const QString config = write("goverlay/gameconfig/Deep Rock/bgmod.conf",
+                                     "[Config]\nGOVERLAY_MANGOHUD=1\nGOVERLAY_TWEAKS=1\n"
+                                     "GOVERLAY_VKBASALT=1\n"
+                                     "[Wrappers]\ngame-performance=1\nprime-run=0\n"
+                                     "[Env]\nPROTON_DISCORD_BRIDGE=1\nMANGOHUD_CONFIGFILE=/x\n"
+                                     "VKBASALT_CONFIG_FILE=/y\n");
+        write("goverlay/gameconfig/Deep Rock/MangoHud.conf",
+              "gpu_stats\nfps\nfont_size=20\nfps_limit=144,60\nram=0\n");
+        write("goverlay/gameconfig/games.index",
+              "# v1\nDeep Rock\tDeep Rock\tsteam\t2605790\t\t/a\t/a\t0\t1\n"
+              "Celeste\tCeleste\tsteam\t504230\t\t/b\t/b\t0\t0\n");
+        const auto games = goverlaySteamGames(dir->filePath("goverlay"));
+        QCOMPARE(games.size(), 1);
+        QCOMPARE(games["2605790"], config);
+        const Imported imported = goverlayProfile(config).value();
+        const Profile &profile = imported.profile;
+        QCOMPARE(imported.notes, QStringList{"vkBasalt filters left out"});
+        QVERIFY(profile.overlay && profile.gamePerformance && profile.discordBridge);
+        QCOMPARE(profile.fpsLimit, 144);
+        QCOMPARE(profile.hudTextSize, 20);
+        QVERIFY(profile.hud.gpuLoad && profile.hud.fps && !profile.hud.ram);
+        QVERIFY(profile.variables.empty());
+
+        write("goverlay/gameconfig/Deep Rock/goverlay-profile.conf", "[Profile]\nENABLED=0\n");
+        QVERIFY(goverlaySteamGames(dir->filePath("goverlay")).isEmpty());
+    }
+
+    void readsSteam() {
+        const QString other = dir->filePath("other");
+        write("steam/steamapps/libraryfolders.vdf",
+              "\"libraryfolders\"\n{\n\"0\" { \"path\" \"" + dir->filePath("steam").toUtf8() +
+                  "\" }\n\"1\" { \"path\" \"" + other.toUtf8() + "\" }\n}\n");
+        write("steam/steamapps/appmanifest_1.acf",
+              "\"AppState\" { \"appid\" \"1\" \"name\" \"Proton 11\" \"installdir\" \"P\" }");
+        write("steam/steamapps/common/P/toolmanifest.vdf", "");
+        write("other/steamapps/appmanifest_4150720.acf",
+              "\"AppState\"\n{\n\"appid\" \"4150720\"\n\"name\" \"Say \\\"hi\\\"\"\n"
+              "\"installdir\" \"Hi\"\n}\n");
+        write("steam/userdata/7/config/localconfig.vdf",
+              "\"UserLocalConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \"apps\" { "
+              "\"4150720\" { \"LastPlayed\" \"1797911173\" \"Playtime\" \"90\" } } } } } }");
+        const QList<Game> games = steamGames(dir->filePath("steam"));
+        QCOMPARE(games.size(), 1);
+        QCOMPARE(games[0].title, "Say \"hi\"");
+        QCOMPARE(games[0].profileKey(), "steam-4150720");
+        QCOMPARE(games[0].playedSeconds, 5400);
+        QVERIFY(games[0].lastPlayed.isValid());
+    }
+
+    void survivesBrokenVdf() {
+        for (const char *text : {"", "{", "\"a", "\"a\" {", "\"a\" }", "} }", "\"a\" \"b"})
+            parseVdf(text);
+        QVERIFY(parseVdf(QByteArray("\"a\"{").repeated(100000)).inside.size() == 1);
+    }
+
+    void startsAGameTheWayFaugusDoes() {
+        const QString exe = write("game/Game.exe", "");
+        write("tools/Proton-GE Latest/proton", "");
+        Game game;
+        game.id = "battlenet";
+        game.path = exe;
+        game.prefix = "/prefix";
+        game.runner = "Default";
+        const FaugusDefaults defaults{"Proton-GE Latest", {}, {}};
+        const QStringList tools = {dir->filePath("tools")};
+        const UmuLaunch launch = umuLaunch(game, defaults, tools);
+        QCOMPARE(launch.problem, "");
+        QCOMPARE(launch.command, (QStringList{"umu-run", exe}));
+        const auto variables =
+            QMap<QString, QString>({launch.variables[0], launch.variables[1], launch.variables[2]});
+        // what Faugus's own code gave for this game
+        QCOMPARE(variables["GAMEID"], "umu-faugus5dd8f7d6");
+        QCOMPARE(variables["PROTONPATH"], dir->filePath("tools/Proton-GE Latest"));
+
+        game.runner = "Gone";
+        QVERIFY(umuLaunch(game, defaults, tools).problem.contains("PLAY-NO-PROTON"));
+        game.path = "/none.exe";
+        QVERIFY(umuLaunch(game, defaults, tools).problem.contains("PLAY-NOT-FOUND"));
+    }
+};
+
+QTEST_GUILESS_MAIN(LibraryTest)
+#include "library_test.moc"

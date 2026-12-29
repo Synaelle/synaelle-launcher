@@ -1,0 +1,251 @@
+// The games and options behind the window, see store.h.
+
+#include "window/store.h"
+
+#include "library/session.h"
+#include "library/umu.h"
+#include "profile/machine.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QImage>
+#include <QLocale>
+#include <QProcess>
+#include <QTimer>
+
+#include <utility>
+
+Store::Store(Places places, Folders folders, QString sessions, QObject *parent)
+    : QObject(parent), places(std::move(places)), folders(std::move(folders)),
+      sessions(std::move(sessions)), timer(new QTimer(this)) {
+    timer->setInterval(1000);
+    connect(timer, &QTimer::timeout, this, &Store::look);
+    timer->start();
+}
+
+void Store::reload() {
+    all = readCollection(places);
+    for (const Adopted &game : adoptOptions(all, places, folders, true)) {
+        if (!game.written) {
+            emit failed(tr("Options cannot be saved (OPTIONS-NOT-WRITTEN)"));
+            break;
+        }
+    }
+    if (all.list.problem == ListProblem::Unreadable)
+        emit failed(explained(all.list.problem));
+    playing = runningGames(sessions);
+    emit reloaded();
+}
+
+QList<Game> Store::games(Source source, const QString &search) const {
+    QList<Game> found;
+    for (const Game &game : source == Source::Steam ? all.steam : all.games) {
+        if (!game.hidden && game.title.contains(search, Qt::CaseInsensitive))
+            found << game;
+    }
+    std::ranges::sort(found, [](const Game &a, const Game &b) {
+        if (a.lastPlayed != b.lastPlayed)
+            // one that was never played has no date, which sorts before all others
+            return a.lastPlayed.isValid() &&
+                   (!b.lastPlayed.isValid() || a.lastPlayed > b.lastPlayed);
+        return a.title.localeAwareCompare(b.title) < 0;
+    });
+    return found;
+}
+
+const Game *Store::game(const QString &key) const {
+    for (const QList<Game> *list : {&all.games, &all.steam}) {
+        for (const Game &game : *list) {
+            if (game.profileKey() == key)
+                return &game;
+        }
+    }
+    return nullptr;
+}
+
+Profile Store::options(const QString &key) const {
+    for (const std::string &name : {key.isEmpty() ? GLOBAL_KEY : key.toStdString(), GLOBAL_KEY}) {
+        if (const auto found = loadProfile(folders, name))
+            return found->profile;
+    }
+    return {};
+}
+
+void Store::setOptions(const QString &key, const Profile &profile) {
+    if (!saveProfile(folders, key.isEmpty() ? GLOBAL_KEY : key.toStdString(), profile))
+        emit failed(tr("Options cannot be saved (OPTIONS-NOT-WRITTEN)"));
+    emit optionsChanged(key);
+}
+
+QString Store::obstacle(const Game &game) const {
+    if (game.source == Source::Steam)
+        return {};
+    return umuLaunch(game, all.defaults, places.protonFolders()).problem;
+}
+
+void Store::play(const Game &game) {
+    if (const QString problem = obstacle(game); !problem.isEmpty()) {
+        emit failed(problem);
+        return;
+    }
+    const bool started =
+        game.source == Source::Steam
+            ? QProcess::startDetached("steam", {"steam://rungameid/" + game.id})
+            : QProcess::startDetached(QCoreApplication::applicationFilePath(), {"play", game.id});
+    if (!started)
+        emit failed(tr("The game cannot be started (PLAY-FAILED)"));
+    QTimer::singleShot(200, this, &Store::look);
+}
+
+void Store::stop(const Game &game) {
+    stopGame(sessions, game.profileKey());
+}
+
+void Store::look() {
+    QSet<QString> now = runningGames(sessions);
+    if (now == playing)
+        return;
+    const bool ended = !(playing - now).isEmpty();
+    playing = std::move(now);
+    emit runningChanged();
+    // the time of a game is added when it ends
+    if (ended)
+        reload();
+}
+
+ListProblem Store::writable() const {
+    return faugusRunning(places.processes) ? ListProblem::FaugusRunning : ListProblem::None;
+}
+
+Added Store::add(const NewGame &game) {
+    if (const ListProblem problem = writable(); problem != ListProblem::None)
+        return {problem, {}};
+    // read again: the copy here can be older than the file
+    const Added added = addFaugusGame(readFaugusList(all.install.list), game);
+    if (added.problem != ListProblem::None)
+        return added;
+    Profile start = options({});
+    start.fastCores = false;
+    setOptions(added.id, start);
+    if (const QImage picture = programIcon(game.path); !picture.isNull()) {
+        Game made;
+        made.id = added.id;
+        setIcon(made, picture);
+    }
+    reload();
+    return added;
+}
+
+ListProblem Store::change(const Game &game, const QJsonObject &fields) {
+    if (const ListProblem problem = writable(); problem != ListProblem::None)
+        return problem;
+    const ListProblem problem = changeFaugusGame(readFaugusList(all.install.list), game.id, fields);
+    reload();
+    return problem;
+}
+
+ListProblem Store::remove(const Game &game) {
+    if (const ListProblem problem = writable(); problem != ListProblem::None)
+        return problem;
+    const ListProblem problem = removeFaugusGame(readFaugusList(all.install.list), game.id);
+    reload();
+    return problem;
+}
+
+ListProblem Store::setIcon(const Game &game, const QImage &picture) {
+    // where Faugus keeps them, so both show the same one
+    const QString icons = QFileInfo(all.install.list).path() + "/icons";
+    const QString path = icons + '/' + game.id + ".png";
+    const QImage smaller =
+        picture.width() > 256 || picture.height() > 256
+            ? picture.scaled(256, 256, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+            : picture;
+    if (!QDir().mkpath(icons) || !smaller.save(path))
+        return ListProblem::NotWritten;
+    return change(game, {{"icon", path}});
+}
+
+QString Store::protonPath(const Game &game) const {
+    const bool usual = game.runner.isEmpty() || game.runner == QLatin1String("Default");
+    return protonFolder(usual ? all.defaults.runner : game.runner, places.protonFolders());
+}
+
+QStringList Store::prefixFolders(const QString &forNew) const {
+    QStringList found = {forNew};
+    for (const QString &folder : {all.defaults.prefixes, places.home + "/Faugus"}) {
+        if (!folder.isEmpty() && !found.contains(folder))
+            found << folder;
+    }
+    return found;
+}
+
+void Store::runTool(const Game &game, const QStringList &command) {
+    QProcess tool;
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.insert("WINEPREFIX", game.prefix);
+    environment.insert("PROTONPATH", protonPath(game));
+    environment.insert("GAMEID", game.id.isEmpty() ? "umu-default" : umuId(game.id));
+    // umu opens the window of winetricks for this id and no program
+    if (command == QStringList{"winetricks"}) {
+        environment.insert("GAMEID", "winetricks-gui");
+        environment.insert("STORE", "none");
+    }
+    tool.setProcessEnvironment(environment);
+    tool.setProgram("umu-run");
+    tool.setArguments(command == QStringList{"winetricks"} ? QStringList{""} : command);
+    tool.setWorkingDirectory(places.home);
+    if (!tool.startDetached())
+        emit failed(tr("umu-run is not installed (TOOL-NO-UMU)"));
+}
+
+QString Store::logPath(const Game &game) const {
+    return QString::fromStdString(folders.logs) + '/' + game.profileKey() + ".log";
+}
+
+QString playedTime(const Game &game) {
+    if (game.playedSeconds >= 3600)
+        return Store::tr("%1 h").arg(qRound(game.playedSeconds / 3600.0));
+    if (game.playedSeconds > 0)
+        return Store::tr("%1 min").arg(qMax<qint64>(1, game.playedSeconds / 60));
+    return {};
+}
+
+QString playedDay(const Game &game) {
+    if (!game.lastPlayed.isValid())
+        return {};
+    const QDate day = game.lastPlayed.date();
+    // in the language of the window, which can differ from that of the system
+    return QLocale(QLocale::English)
+        .toString(day, day.year() == QDate::currentDate().year() ? "d MMM" : "d MMM yyyy");
+}
+
+QString explained(ListProblem problem) {
+    QString sentence;
+    switch (problem) {
+    case ListProblem::None:
+        return {};
+    case ListProblem::NotFound:
+        sentence = Store::tr("The game list is gone");
+        break;
+    case ListProblem::Unreadable:
+        sentence = Store::tr("The Faugus game list cannot be read");
+        break;
+    case ListProblem::FaugusRunning:
+        sentence = Store::tr("Close Faugus first");
+        break;
+    case ListProblem::ChangedOnDisk:
+        sentence = Store::tr("Another program changed the list, try again");
+        break;
+    case ListProblem::NoTitle:
+        sentence = Store::tr("The name needs a letter or a number");
+        break;
+    case ListProblem::NotWritten:
+        sentence = Store::tr("The game list cannot be saved");
+        break;
+    }
+    return sentence + " (" + problemCode(problem) + ')';
+}
+
+QString soverlayPath() {
+    return QCoreApplication::applicationDirPath() + "/soverlay";
+}

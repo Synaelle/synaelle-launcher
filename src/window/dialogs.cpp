@@ -1,0 +1,403 @@
+// The smaller windows, see dialogs.h.
+
+#include "window/dialogs.h"
+
+#include "window/controls.h"
+
+#include <QApplication>
+#include <QDesktopServices>
+#include <QDialog>
+#include <QDir>
+#include <QFileDialog>
+#include <QLocale>
+#include <QMenu>
+#include <QPointer>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QSignalBlocker>
+#include <QThread>
+#include <QUrl>
+#include <QVBoxLayout>
+
+#include <filesystem>
+#include <sys/stat.h>
+
+namespace {
+
+class Box : public QDialog {
+public:
+    Box(QWidget *parent, const QString &title, int width) : QDialog(parent) {
+        setWindowTitle(title);
+        setMinimumWidth(width);
+        all = new QVBoxLayout(this);
+        all->setContentsMargins(22, 20, 22, 20);
+        all->setSpacing(0);
+    }
+
+    QPushButton *addButtons(const QString &action, const QString &other) {
+        auto *line = new QHBoxLayout;
+        line->setContentsMargins(0, 18, 0, 0);
+        line->addStretch();
+        auto *cancel = new QPushButton(other);
+        connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+        line->addWidget(cancel);
+        auto *accept = new QPushButton(action);
+        accept->setProperty("primary", true);
+        connect(accept, &QPushButton::clicked, this, &QDialog::accept);
+        line->addWidget(accept);
+        all->addLayout(line);
+        cancel->setAutoDefault(true);
+        return accept;
+    }
+
+    QVBoxLayout *all;
+};
+
+QLabel *wrapped(const QString &text) {
+    auto *label = new QLabel(text);
+    label->setTextFormat(Qt::PlainText);
+    label->setWordWrap(true);
+    return label;
+}
+
+QString shortened(QString path) {
+    if (path.startsWith(QDir::homePath() + '/'))
+        path.replace(0, QDir::homePath().size(), "~");
+    return path;
+}
+
+/** The space a folder takes on disk, links not followed. */
+qint64 sizeOf(const QString &folder) {
+    namespace fs = std::filesystem;
+    qint64 bytes = 0;
+    std::error_code error;
+    const auto options = fs::directory_options::skip_permission_denied;
+    for (fs::recursive_directory_iterator file(folder.toStdString(), options, error), end;
+         !error && file != end; file.increment(error)) {
+        if (QThread::currentThread()->isInterruptionRequested())
+            return 0;
+        struct stat info{};
+        if (lstat(file->path().c_str(), &info) == 0)
+            bytes += qint64(info.st_blocks) * 512;
+    }
+    return bytes;
+}
+
+/** A line of a list with a name, what is known about it, and room for buttons. */
+QHBoxLayout *addLine(QVBoxLayout *lines, const QString &name, const QString &detail) {
+    auto *row = new QFrame;
+    row->setProperty("row", true);
+    auto *line = new QHBoxLayout(row);
+    line->setContentsMargins(0, 9, 0, 9);
+    auto *names = new QVBoxLayout;
+    names->setSpacing(1);
+    auto *title = new ShortLabel(name);
+    title->setTextFormat(Qt::PlainText);
+    names->addWidget(title);
+    auto *under = new ShortLabel(detail);
+    under->setProperty("muted", true);
+    under->setTextFormat(Qt::PlainText);
+    names->addWidget(under);
+    line->addLayout(names, 1);
+    lines->addWidget(row);
+    return line;
+}
+
+QVBoxLayout *addList(Box &box) {
+    auto *inside = new QWidget;
+    inside->setObjectName("scrolled");
+    auto *lines = new QVBoxLayout(inside);
+    lines->setContentsMargins(0, 0, 8, 0);
+    lines->setSpacing(0);
+    auto *area = new QScrollArea;
+    area->setWidget(inside);
+    area->setWidgetResizable(true);
+    area->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    area->setMinimumHeight(340);
+    box.all->addWidget(area);
+    return lines;
+}
+
+QString gamesText(const QStringList &titles) {
+    return titles.isEmpty() ? Store::tr("No games") : titles.join(", ");
+}
+
+void fillRunners(QComboBox *choice, Store *store, const QString &chosen) {
+    for (const Proton &version : store->protons())
+        choice->addItem(version.name);
+    const int index = choice->findText(chosen);
+    choice->setCurrentIndex(qMax(0, index));
+}
+
+} // namespace
+
+void tell(QWidget *parent, const QString &text) {
+    Box box(parent, "Synaelle Launcher", 380);
+    box.all->addWidget(wrapped(text));
+    auto *line = new QHBoxLayout;
+    line->setContentsMargins(0, 18, 0, 0);
+    line->addStretch();
+    auto *close = new QPushButton(Store::tr("Close"));
+    QObject::connect(close, &QPushButton::clicked, &box, &QDialog::accept);
+    line->addWidget(close);
+    box.all->addLayout(line);
+    box.exec();
+}
+
+bool confirmed(QWidget *parent, const QString &title, const QString &text, const QString &action) {
+    Box box(parent, title, 400);
+    box.all->addWidget(wrapped(title + "\n\n" + text));
+    box.addButtons(action, Store::tr("Cancel"))->setAutoDefault(false);
+    return box.exec() == QDialog::Accepted;
+}
+
+QString addGame(QWidget *parent, Store *store, const Prefs &prefs, const QString &start) {
+    Box box(parent, Store::tr("Add game"), 560);
+    auto *name = new QLineEdit;
+    name->setMinimumWidth(340);
+    auto *file = new QLineEdit(start);
+    file->setAccessibleName(Store::tr("File"));
+    auto *browse = new QPushButton(Store::tr("Browse"));
+    auto *fileBox = new QWidget;
+    fileBox->setMinimumWidth(340);
+    auto *fileLine = new QHBoxLayout(fileBox);
+    fileLine->setContentsMargins(0, 0, 0, 0);
+    fileLine->addWidget(file, 1);
+    fileLine->addWidget(browse);
+
+    auto *prefix = new Choice(Store::tr("Prefix"));
+    prefix->setMinimumWidth(340);
+    prefix->addItem(Store::tr("New"));
+    for (const QString &path : winePrefixes(store->prefixFolders(prefs.prefixes)))
+        prefix->addItem(shortened(path), path);
+    auto *runner = new Choice(Store::tr("Proton"));
+    runner->setMinimumWidth(340);
+    fillRunners(runner, store,
+                prefs.runner.isEmpty() ? store->collection().defaults.runner : prefs.runner);
+
+    box.all->addWidget(new Row(Store::tr("File"), fileBox));
+    box.all->addWidget(new Row(Store::tr("Name"), name));
+    box.all->addWidget(new Row(Store::tr("Prefix"), prefix));
+    box.all->addWidget(new Row(Store::tr("Proton"), runner));
+    QLabel *problem = styledLabel({}, "bad");
+    problem->setMinimumHeight(30);
+    box.all->addWidget(problem);
+    QPushButton *add = box.addButtons(Store::tr("Add"), Store::tr("Cancel"));
+
+    const auto check = [&] {
+        add->setEnabled(!name->text().trimmed().isEmpty() && QFileInfo(file->text()).isFile());
+    };
+    const auto suggest = [&] {
+        // the folder says more than names such as Launcher.exe
+        if (name->text().isEmpty() && !file->text().isEmpty())
+            name->setText(QFileInfo(file->text()).dir().dirName());
+        check();
+    };
+    QObject::connect(name, &QLineEdit::textChanged, &box, check);
+    QObject::connect(file, &QLineEdit::textChanged, &box, check);
+    QObject::connect(file, &QLineEdit::editingFinished, &box, suggest);
+    QObject::connect(browse, &QPushButton::clicked, &box, [&] {
+        const QString chosen = QFileDialog::getOpenFileName(
+            &box, Store::tr("Add game"), QDir::homePath(),
+            Store::tr("Games (*.exe *.msi *.bat *.sh *.x86_64 *.AppImage);;All files (*)"));
+        if (!chosen.isEmpty()) {
+            file->setText(chosen);
+            suggest();
+        }
+    });
+    suggest();
+
+    QString id;
+    QObject::disconnect(add, nullptr, &box, nullptr);
+    QObject::connect(add, &QPushButton::clicked, &box, [&] {
+        const QString title = name->text().trimmed();
+        const bool windows =
+            QStringList{"exe", "msi", "bat"}.contains(QFileInfo(file->text()).suffix().toLower());
+        QString folder = prefix->currentData().toString();
+        if (folder.isEmpty() && windows) {
+            QStringList taken;
+            for (const QString &path : winePrefixes({prefs.prefixes}))
+                taken << QFileInfo(path).fileName();
+            folder = prefs.prefixes + '/' + faugusId(title, taken);
+        }
+        const Added added =
+            store->add({title, QFileInfo(file->text()).absoluteFilePath(), windows ? folder : "",
+                        windows ? runner->currentText() : "Linux-Native"});
+        id = added.id;
+        if (added.problem == ListProblem::None)
+            box.accept();
+        else
+            problem->setText(explained(added.problem));
+    });
+    return box.exec() == QDialog::Accepted ? id : QString();
+}
+
+void showPrefixes(QWidget *parent, Store *store, const Prefs &prefs) {
+    Box box(parent, Store::tr("Prefixes"), 640);
+    QVBoxLayout *lines = addList(box);
+    QList<QPair<QString, QPointer<QLabel>>> sizes;
+    for (const QString &path : winePrefixes(store->prefixFolders(prefs.prefixes))) {
+        QStringList titles;
+        Game any;
+        for (const Game &game : store->collection().games) {
+            if (game.prefix == path || game.prefix.startsWith(path + '/')) {
+                titles << game.title;
+                any = game;
+            }
+        }
+        any.id.clear();
+        any.prefix = path;
+        if (any.runner.isEmpty())
+            any.runner = prefs.runner;
+
+        QHBoxLayout *line = addLine(lines, shortened(path), gamesText(titles));
+        QLabel *size = styledLabel(Store::tr("…"), "muted");
+        line->addWidget(size);
+        sizes << QPair(path, QPointer<QLabel>(size));
+        auto *tools = new QPushButton(Store::tr("Tools"));
+        line->addWidget(tools);
+        QObject::connect(tools, &QPushButton::clicked, &box, [&box, tools, store, any] {
+            QMenu menu(&box);
+            for (const auto &[name, command] :
+                 {QPair("Winetricks", "winetricks"), QPair("winecfg", "winecfg"),
+                  QPair("Regedit", "regedit")}) {
+                menu.addAction(name, &box,
+                               [store, any, command = command] { store->runTool(any, {command}); });
+            }
+            menu.exec(tools->mapToGlobal(QPoint(0, tools->height() + 4)));
+        });
+        QToolButton *open = iconButton("folder-open", Store::tr("Open folder"));
+        QObject::connect(open, &QToolButton::clicked, &box,
+                         [path] { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); });
+        line->addWidget(open);
+        QToolButton *bin = iconButton("trash-2", Store::tr("Move to trash"));
+        QObject::connect(bin, &QToolButton::clicked, &box, [&box, line, path, titles] {
+            const QString lost = titles.isEmpty()
+                                     ? Store::tr("Its files and saves go to the trash.")
+                                     : Store::tr("Its files and saves go to the trash. Used by %1.")
+                                           .arg(titles.join(", "));
+            if (!confirmed(&box, Store::tr("Move %1 to the trash?").arg(shortened(path)), lost,
+                           Store::tr("Move to trash")))
+                return;
+            if (QFile::moveToTrash(path))
+                line->parentWidget()->hide();
+            else
+                tell(&box, Store::tr("The prefix cannot be moved (PREFIX-NOT-TRASHED)"));
+        });
+        line->addWidget(bin);
+    }
+    if (sizes.isEmpty())
+        lines->addWidget(styledLabel(Store::tr("No prefixes"), "muted"));
+    lines->addStretch();
+
+    // some hold hundreds of gigabytes, so counting never holds up the window
+    QStringList paths;
+    for (const auto &[path, label] : sizes)
+        paths << path;
+    QThread *counting = QThread::create([paths, sizes] {
+        for (qsizetype i = 0; i < paths.size(); ++i) {
+            const qint64 bytes = sizeOf(paths[i]);
+            if (QThread::currentThread()->isInterruptionRequested())
+                return;
+            QMetaObject::invokeMethod(qApp, [label = sizes[i].second, bytes] {
+                if (label)
+                    label->setText(QLocale(QLocale::English).formattedDataSize(bytes, 1));
+            });
+        }
+    });
+    counting->start();
+    box.exec();
+    counting->requestInterruption();
+    counting->wait();
+    delete counting;
+}
+
+void showProton(QWidget *parent, Store *store) {
+    Box box(parent, "Proton", 560);
+    QVBoxLayout *lines = addList(box);
+    const QList<Proton> versions = store->protons();
+    for (const Proton &version : versions) {
+        QStringList titles;
+        for (const Game &game : store->collection().games) {
+            if (store->protonPath(game) == version.path)
+                titles << game.title;
+        }
+        QHBoxLayout *line = addLine(lines, version.name,
+                                    version.version + (version.system ? " • pacman" : "") + " • " +
+                                        gamesText(titles));
+        QToolButton *open = iconButton("folder-open", Store::tr("Open folder"));
+        QObject::connect(open, &QToolButton::clicked, &box, [path = version.path] {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+        });
+        line->addWidget(open);
+        if (version.system)
+            continue;
+        QToolButton *bin = iconButton("trash-2", Store::tr("Move to trash"));
+        QObject::connect(bin, &QToolButton::clicked, &box, [&box, line, version, titles] {
+            const QString lost = titles.isEmpty()
+                                     ? Store::tr("No game here uses it, Steam games may.")
+                                     : Store::tr("Used by %1.").arg(titles.join(", "));
+            if (!confirmed(&box, Store::tr("Move %1 to the trash?").arg(version.name), lost,
+                           Store::tr("Move to trash")))
+                return;
+            if (QFile::moveToTrash(version.path))
+                line->parentWidget()->hide();
+            else
+                tell(&box, Store::tr("This Proton cannot be moved (PROTON-NOT-TRASHED)"));
+        });
+        line->addWidget(bin);
+    }
+    if (versions.isEmpty())
+        lines->addWidget(styledLabel(Store::tr("No Proton installed"), "muted"));
+    lines->addStretch();
+    box.exec();
+}
+
+void showSettings(QWidget *parent, Store *store, Prefs prefs,
+                  const std::function<void(const Prefs &)> &apply) {
+    Box box(parent, Store::tr("Settings"), 560);
+    static const QStringList THEMES = {"dark", "black", "light"};
+    auto *theme = new Segments(Store::tr("Theme"),
+                               {Store::tr("Dark"), Store::tr("Black"), Store::tr("Light")});
+    theme->setFixedWidth(260);
+    theme->pick(int(THEMES.indexOf(prefs.theme)));
+    QObject::connect(theme, &Segments::picked, &box, [&](int index) {
+        prefs.theme = THEMES[index];
+        apply(prefs);
+        refreshIcons(&box);
+    });
+    box.all->addWidget(new Row(Store::tr("Theme"), theme));
+
+    auto *folder = new QPushButton(shortened(prefs.prefixes));
+    folder->setMinimumWidth(260);
+    QObject::connect(folder, &QPushButton::clicked, &box, [&] {
+        QDir().mkpath(prefs.prefixes);
+        const QString chosen =
+            QFileDialog::getExistingDirectory(&box, Store::tr("New prefixes"), prefs.prefixes);
+        if (chosen.isEmpty())
+            return;
+        prefs.prefixes = chosen;
+        folder->setText(shortened(chosen));
+        apply(prefs);
+    });
+    box.all->addWidget(new Row(Store::tr("New prefixes"), folder));
+
+    auto *runner = new Choice(Store::tr("Proton for new games"));
+    runner->setMinimumWidth(260);
+    fillRunners(runner, store,
+                prefs.runner.isEmpty() ? store->collection().defaults.runner : prefs.runner);
+    QObject::connect(runner, &QComboBox::activated, &box, [&] {
+        prefs.runner = runner->currentText();
+        apply(prefs);
+    });
+    box.all->addWidget(new Row(Store::tr("Proton for new games"), runner));
+
+    auto *tray = new Switch(Store::tr("Tray icon"));
+    tray->setChecked(prefs.tray);
+    QObject::connect(tray, &Switch::clicked, &box, [&](bool on) {
+        prefs.tray = on;
+        apply(prefs);
+    });
+    box.all->addWidget(new Row(Store::tr("Tray icon"), tray));
+    box.exec();
+}

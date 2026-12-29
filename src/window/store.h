@@ -1,0 +1,84 @@
+// What the window shows: the games, their options and which of them run.
+// Every change is on disk at once, where soverlay reads it.
+
+#pragma once
+
+#include "library/collection.h"
+#include "library/tools.h"
+
+#include <QObject>
+#include <QSet>
+
+class QTimer;
+
+class Store : public QObject {
+    Q_OBJECT
+
+public:
+    Store(Places places, Folders folders, QString sessions, QObject *parent = nullptr);
+
+    /** Reads every list again, and gives new games their first options. */
+    void reload();
+
+    const Collection &collection() const { return all; }
+    QList<Game> games(Source source, const QString &search) const;
+    /** Null when it is gone. */
+    const Game *game(const QString &key) const;
+
+    /** The options of a game, or the global ones for an empty key. */
+    Profile options(const QString &key) const;
+    void setOptions(const QString &key, const Profile &profile);
+
+    bool running(const QString &key) const { return playing.contains(key); }
+    /** Why a game cannot start, empty when it can. */
+    QString obstacle(const Game &game) const;
+    void play(const Game &game);
+    void stop(const Game &game);
+
+    /** Adds a game with a copy of the global options. */
+    Added add(const NewGame &game);
+    ListProblem change(const Game &game, const QJsonObject &fields);
+    ListProblem remove(const Game &game);
+    /** Keeps `picture` as the icon of a game. */
+    ListProblem setIcon(const Game &game, const QImage &picture);
+
+    QList<Proton> protons() const { return protonVersions(places.protonFolders()); }
+    /** The Proton a game starts with, empty when it is not installed. */
+    QString protonPath(const Game &game) const;
+    /** Every folder prefixes are in, the one for new ones first. */
+    QStringList prefixFolders(const QString &forNew) const;
+    /** Runs a program in a prefix, the way a game would. */
+    void runTool(const Game &game, const QStringList &command);
+    QString logPath(const Game &game) const;
+
+signals:
+    /** The lists were read again. */
+    void reloaded();
+    void optionsChanged(const QString &key);
+    void runningChanged();
+    /** A sentence for the person, with its code. */
+    void failed(const QString &message);
+
+private:
+    ListProblem writable() const;
+    void look();
+
+    Places places;
+    Folders folders;
+    QString sessions;
+    Collection all;
+    QSet<QString> playing;
+    QTimer *timer;
+};
+
+/** How long a game was played, empty when it never was. */
+QString playedTime(const Game &game);
+
+/** The day it was last played, empty when it never was. */
+QString playedDay(const Game &game);
+
+/** What a problem with the list means, with its code. */
+QString explained(ListProblem problem);
+
+/** The soverlay installed beside this program. */
+QString soverlayPath();

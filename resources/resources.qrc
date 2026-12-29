@@ -1,0 +1,23 @@
+<RCC>
+  <qresource prefix="/">
+    <file>fonts/HankenGrotesk-Regular.ttf</file>
+    <file>fonts/HankenGrotesk-SemiBold.ttf</file>
+    <file>fonts/UbuntuMono-Bold.ttf</file>
+    <file>fonts/UbuntuMono-Regular.ttf</file>
+    <file>icons/app-window.svg</file>
+    <file>icons/check.svg</file>
+    <file>icons/chevron-down.svg</file>
+    <file>icons/copy.svg</file>
+    <file>icons/ellipsis.svg</file>
+    <file>icons/flask-conical.svg</file>
+    <file>icons/folder-open.svg</file>
+    <file>icons/folder.svg</file>
+    <file>icons/globe.svg</file>
+    <file>icons/plus.svg</file>
+    <file>icons/search.svg</file>
+    <file>icons/settings.svg</file>
+    <file>icons/trash-2.svg</file>
+    <file>icons/undo-2.svg</file>
+    <file>icons/x.svg</file>
+  </qresource>
+</RCC>
