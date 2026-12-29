@@ -9,6 +9,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QProcess>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -124,6 +125,30 @@ private slots:
         QVERIFY2(played.seconds >= 1 && played.seconds <= 4,
                  qPrintable(QString::number(played.seconds)));
         QVERIFY(time.elapsed() > 7000 && time.elapsed() < 15000);
+    }
+
+    void joinsAPrefixInUse() {
+        const QString proton = home.filePath(".local/share/Steam/compatibilitytools.d/GE");
+        QDir().mkpath(home.filePath("used/pfx"));
+        QDir().mkpath(proton + "/files/bin");
+        QVERIFY(
+            QFile::copy(QStandardPaths::findExecutable("sleep"), proton + "/files/bin/wineserver"));
+        QCOMPARE(protonVerb(home.filePath("used"), proton), "waitforexitandrun");
+        QFile::remove(home.filePath("used/pfx"));
+        QDir().rmdir(home.filePath("used/pfx"));
+        // as Proton names it, through a link to the prefix itself
+        QVERIFY(QFile::link(home.filePath("used"), home.filePath("used/pfx")));
+        QProcess server;
+        QProcessEnvironment environment;
+        environment.insert("WINEPREFIX", home.filePath("used/pfx/"));
+        server.setProcessEnvironment(environment);
+        server.start(proton + "/files/bin/wineserver", {"30"});
+        QVERIFY(server.waitForStarted());
+        QTRY_COMPARE(protonVerb(home.filePath("used"), proton), "run");
+        QCOMPARE(protonVerb(home.filePath("other"), proton), "waitforexitandrun");
+        QCOMPARE(protonVerb(home.filePath("used"), "/another"), "waitforexitandrun");
+        server.kill();
+        server.waitForFinished();
     }
 
     void forgetsANoteLeftBehind() {

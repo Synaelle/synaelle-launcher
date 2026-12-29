@@ -3,6 +3,8 @@
 
 #include "library/umu.h"
 
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
 
 namespace {
@@ -40,6 +42,27 @@ QString protonFolder(const QString &runner, const QStringList &compatibilityFold
     return {};
 }
 
+QString protonVerb(const QString &prefix, const QString &proton) {
+    const QString wanted = QFileInfo(prefix).canonicalFilePath();
+    const QString folder = QFileInfo(proton).canonicalFilePath();
+    const QDir all(QStringLiteral("/proc"));
+    for (const QString &name : all.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QString server = QFile::symLinkTarget(all.filePath(name + "/exe"));
+        if (wanted.isEmpty() || folder.isEmpty() || !server.endsWith("/wineserver"))
+            continue;
+        QFile file(all.filePath(name + "/environ"));
+        if (!file.open(QIODevice::ReadOnly))
+            continue;
+        for (const QByteArray &variable : file.readAll().split('\0')) {
+            // another version of Wine cannot talk to this one and has to wait
+            if (variable.startsWith("WINEPREFIX=") && server.startsWith(folder + '/') &&
+                QFileInfo(QFile::decodeName(variable.mid(11))).canonicalFilePath() == wanted)
+                return QStringLiteral("run");
+        }
+    }
+    return QStringLiteral("waitforexitandrun");
+}
+
 UmuLaunch umuLaunch(const Game &game, const FaugusDefaults &defaults,
                     const QStringList &compatibilityFolders) {
     UmuLaunch launch;
@@ -75,7 +98,8 @@ UmuLaunch umuLaunch(const Game &game, const FaugusDefaults &defaults,
     launch.variables = {
         {"WINEPREFIX", game.prefix},
         {"PROTONPATH", proton}, // one inside a launcher runs with the fixes of its launcher
-        {"GAMEID", umuId(game.id.section(':', 0, 0))}};
+        {"GAMEID", umuId(game.id.section(':', 0, 0))},
+        {"PROTON_VERB", protonVerb(game.prefix, proton)}};
     launch.command = QStringList{"umu-run", game.path} + game.arguments;
     return launch;
 }

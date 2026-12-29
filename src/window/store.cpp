@@ -406,6 +406,7 @@ qint64 Store::runTool(const Game &game, const QStringList &command) {
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
     environment.insert("WINEPREFIX", game.prefix);
     environment.insert("PROTONPATH", protonPath(game));
+    environment.insert("PROTON_VERB", protonVerb(game.prefix, protonPath(game)));
     environment.insert("GAMEID", game.id.isEmpty() ? "umu-default" : umuId(game.id));
     // umu opens the window of winetricks for this id and no program
     if (command == QStringList{"winetricks"}) {

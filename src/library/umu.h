@@ -25,5 +25,10 @@ QString umuId(const QString &gameId);
  * not installed. `compatibilityFolders` are those Steam looks in. */
 QString protonFolder(const QString &runner, const QStringList &compatibilityFolders);
 
+/** How Proton enters a prefix. It waits for the prefix to be free by default,
+ * which would hold a game back for as long as its open launcher runs. So it
+ * joins when the same Proton is at work there already. */
+QString protonVerb(const QString &prefix, const QString &proton);
+
 UmuLaunch umuLaunch(const Game &game, const FaugusDefaults &defaults,
                     const QStringList &compatibilityFolders);
