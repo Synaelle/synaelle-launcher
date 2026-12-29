@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The places games come from, side by side at the top: the person's own,
-// Steam, and each launcher. The one that is open shows its name.
+// Steam, and each launcher. Each is an icon with its name as a tooltip.
 
 #pragma once
 

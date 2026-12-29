@@ -38,7 +38,8 @@ class WindowTest : public QObject {
 
     QAbstractButton *button(const QString &text) {
         for (auto *each : window->findChildren<QPushButton *>()) {
-            if (each->isVisible() && each->text().trimmed() == text)
+            if (each->isVisible() &&
+                (each->text().trimmed() == text || each->accessibleName() == text))
                 return each;
         }
         qFatal("no button %s", qPrintable(text));
@@ -262,12 +263,7 @@ private slots:
         QVERIFY(store->foundLaunchers({home->filePath("wine")}).isEmpty());
         QCOMPARE(store->game("battlenet")->runner, "Proton-GE Latest");
 
-        for (auto *each : window->findChildren<QPushButton *>()) {
-            if (each->accessibleName() == "Battle.net" && each->isVisible()) {
-                each->click();
-                break;
-            }
-        }
+        button("Battle.net")->click();
         auto *list = window->findChild<GameList *>();
         QCOMPARE(list->model()->rowCount(), 2);
         // the launcher itself comes first

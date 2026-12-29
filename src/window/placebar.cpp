@@ -6,13 +6,6 @@
 #include <QHBoxLayout>
 #include <QPushButton>
 
-namespace {
-
-// with more of them there is no room left for a name
-constexpr int NAMED = 5;
-
-} // namespace
-
 PlaceBar::PlaceBar(QWidget *parent) : QFrame(parent), line(new QHBoxLayout(this)) {
     setObjectName("segments");
     setFixedHeight(42);
@@ -28,18 +21,15 @@ void PlaceBar::show(const QList<PlaceTab> &places, const QString &open) {
         delete item;
     }
     for (const PlaceTab &place : places) {
-        const bool chosen = place.id == open;
-        // two alone have room for both names
-        const bool named = places.size() <= 2 || (chosen && places.size() <= NAMED);
-        auto *button = new QPushButton(named ? "  " + place.name : QString());
+        auto *button = new QPushButton;
         button->setIcon(QIcon(place.icon));
-        button->setIconSize({20, 20});
+        button->setIconSize({22, 22});
         button->setCheckable(true);
-        button->setChecked(chosen);
+        button->setChecked(place.id == open);
         button->setAccessibleName(place.name);
         button->setToolTip(place.name);
         connect(button, &QPushButton::clicked, this, [this, id = place.id] { emit picked(id); });
-        line->addWidget(button, chosen ? 2 : 1);
+        line->addWidget(button, 1);
         // at once, or the bar is empty for a moment
         button->show();
     }
