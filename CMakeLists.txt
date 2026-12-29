@@ -5,7 +5,7 @@
 cmake_minimum_required(VERSION 3.21)
 # above the 2.7 of the Faugus fork that carried this name before, or pacman
 # would never offer this one as an update
-project(synaelle-launcher VERSION 0.1.2 LANGUAGES CXX)
+project(synaelle-launcher VERSION 0.1.3 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

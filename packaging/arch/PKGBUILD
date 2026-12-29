@@ -1,7 +1,7 @@
 # Maintainer: Synaelle <synaelle@protonmail.com>
 
 pkgname=synaelle-launcher
-pkgver=0.1.2
+pkgver=0.1.3
 pkgrel=1
 # Faugus SE had this package name up to 2.7.2.5, this counts as newer
 epoch=1
