@@ -16,8 +16,8 @@ struct LauncherKind {
     /** Also the name of its folder when it gets a prefix here. */
     QString id;
     QString name;
-    /** Where its setup file comes from. */
-    QUrl page;
+    /** Its makers' own address that always leads to the newest setup file. */
+    QUrl setup;
     /** The Proton it runs best with, as Faugus names it. */
     QString runner;
 };

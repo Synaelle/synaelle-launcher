@@ -153,10 +153,22 @@ void Store::playAfterLauncher(const Game &game) {
     stop(*launcherOf(game));
 }
 
-void Store::installLauncher(const LauncherKind &kind, const QString &setup, const QString &prefix) {
-    setups.removeIf([&](const Setup &each) { return each.kind.id == kind.id; });
-    setups << Setup{kind, setup, prefix};
+void Store::installLauncher(const LauncherKind &kind, const QString &file, const QString &prefix) {
+    dropSetup(kind.id);
+    setups << Setup{kind, file, prefix};
     continueSetups();
+}
+
+QString Store::setupPath(const QString &kind) const {
+    // beside the other things that can be made again
+    return QFileInfo(QString::fromStdString(folders.hud)).path() + '/' + kind + "-setup.exe";
+}
+
+void Store::dropSetup(const QString &kind) {
+    setups.removeIf([&](const Setup &each) { return each.kind.id == kind; });
+    // one that was fetched here, the person's own file is elsewhere
+    QFile::remove(setupPath(kind));
+    emit installChanged();
 }
 
 void Store::continueSetups() {
@@ -164,20 +176,85 @@ void Store::continueSetups() {
         Game any;
         any.prefix = setup.prefix;
         any.runner = setup.kind.runner;
-        if (setup.started || download)
+        if (setup.started || setup.fetching || download)
             continue;
-        if (!protonPath(any).isEmpty()) {
-            setup.started = true;
-            QDir().mkpath(setup.prefix);
-            runTool(any, {setup.file});
+        if (protonPath(any).isEmpty()) {
+            for (const ProtonMaker &maker : protonMakers()) {
+                if (maker.latest == setup.kind.runner)
+                    readReleasesOf(maker);
+            }
+            break;
+        }
+        if (setup.file.isEmpty()) {
+            setup.fetching = true;
+            fetchSetup(setup);
             continue;
         }
-        for (const ProtonMaker &maker : protonMakers()) {
-            if (maker.latest == setup.kind.runner)
-                readReleasesOf(maker);
-        }
-        return;
+        setup.started = true;
+        QDir().mkpath(setup.prefix);
+        runTool(any, {setup.file});
     }
+    emit installChanged();
+}
+
+void Store::fetchSetup(const Setup &setup) {
+    if (!network)
+        network = new QNetworkAccessManager(this);
+    const QString kind = setup.kind.id;
+    const QString path = setupPath(kind);
+    QDir().mkpath(QFileInfo(path).path());
+    QNetworkRequest request(setup.kind.setup);
+    request.setHeader(QNetworkRequest::UserAgentHeader, "synaelle-launcher");
+    request.setTransferTimeout(30000);
+    QNetworkReply *reply = network->get(request);
+    auto *file = new QSaveFile(path, reply);
+    const bool open = file->open(QIODevice::WriteOnly);
+    connect(reply, &QNetworkReply::readyRead, this,
+            [reply, file] { file->write(reply->readAll()); });
+    const auto find = [this, kind] {
+        return std::ranges::find_if(setups,
+                                    [&](const Setup &each) { return each.kind.id == kind; });
+    };
+    connect(reply, &QNetworkReply::downloadProgress, this, [=, this](qint64 got, qint64 all) {
+        const auto each = find();
+        const int percent = all > 0 ? int(got * 100 / all) : 0;
+        if (each != setups.end() && std::exchange(each->fetched, percent) != percent)
+            emit installChanged();
+    });
+    connect(reply, &QNetworkReply::finished, this, [=, this] {
+        reply->deleteLater();
+        const auto each = find();
+        if (each == setups.end())
+            return;
+        each->fetching = false;
+        const bool whole = open && reply->error() == QNetworkReply::NoError && file->commit();
+        QFile made(path);
+        // a page with an apology is not a program
+        if (!whole || !made.open(QIODevice::ReadOnly) || made.read(2) != "MZ") {
+            const QString name = each->kind.name;
+            dropSetup(kind);
+            emit failed(tr("The setup of %1 cannot be downloaded (SETUP-DOWNLOAD)").arg(name));
+            return;
+        }
+        each->file = path;
+        continueSetups();
+    });
+}
+
+QString Store::installState(const QString &kind) const {
+    const auto setup =
+        std::ranges::find_if(setups, [&](const Setup &each) { return each.kind.id == kind; });
+    if (setup == setups.end())
+        return {};
+    if (setup->started)
+        return tr("Finish the setup in its window");
+    if (setup->fetching)
+        return tr("Downloading the setup, %1%").arg(setup->fetched);
+    if (!download)
+        return tr("Waiting");
+    return download->percent() < 0
+               ? tr("Unpacking %1").arg(setup->kind.runner)
+               : tr("Downloading %1, %2%").arg(setup->kind.runner).arg(download->percent());
 }
 
 bool Store::installing(const QString &kind) const {
@@ -215,11 +292,12 @@ void Store::stop(const Game &game) {
 
 void Store::look() {
     // a setup says nothing when it is done, so what it makes is looked for
-    for (const Setup setup : QList(setups)) {
+    const QList<Setup> waitedFor = setups;
+    for (const Setup &setup : waitedFor) {
         for (const LauncherInstall &install : foundLaunchers({setup.prefix})) {
             if (install.kind != setup.kind.id)
                 continue;
-            setups.removeIf([&](const Setup &each) { return each.kind.id == setup.kind.id; });
+            dropSetup(setup.kind.id);
             const ListProblem problem = addLauncher(install);
             if (problem != ListProblem::None)
                 emit failed(explained(problem));

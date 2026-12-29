@@ -58,6 +58,7 @@ MainWindow::MainWindow(Store *store, Prefs prefs) : store(store), prefs(std::mov
         else
             openGlobal();
     });
+    connect(store, &Store::launcherAdded, this, &MainWindow::openPlace);
     connect(store, &Store::optionsChanged, this, &MainWindow::fill);
     connect(store, &Store::runningChanged, this, &MainWindow::fill);
     // after the lists are read, so the message never hides an empty window
@@ -190,11 +191,7 @@ void MainWindow::openPlace(const QString &id) {
 void MainWindow::showAddMenu(QWidget *button) {
     QMenu menu(this);
     menu.addAction(tr("Add game"), this, [this] { add(); });
-    menu.addAction(tr("Add launcher"), this, [this] {
-        const QString id = showLaunchers(this, store, prefs);
-        if (!id.isEmpty())
-            openPlace(id);
-    });
+    menu.addAction(tr("Add launcher"), this, [this] { showLaunchers(this, store, prefs); });
     menu.exec(button->mapToGlobal(QPoint(0, button->height() + 4)));
 }
 

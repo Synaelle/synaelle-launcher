@@ -50,10 +50,12 @@ public:
     /** Closes the launcher of a game first, then plays it. */
     void playAfterLauncher(const Game &game);
 
-    /** Runs the setup file of a launcher in a prefix, with the Proton it runs
-     * best with, which is downloaded first when it is missing. The launcher
-     * comes into the list once it is there. */
-    void installLauncher(const LauncherKind &kind, const QString &setup, const QString &prefix);
+    /** Sets up a launcher in a new prefix, and brings it into the list once it
+     * is there. The Proton it runs best with is downloaded first when it is
+     * missing, and so is the setup file when `file` is empty. */
+    void installLauncher(const LauncherKind &kind, const QString &file, const QString &prefix);
+    /** What is happening, for the person to read. Empty when nothing is. */
+    QString installState(const QString &kind) const;
     bool installing(const QString &kind) const;
     ListProblem addLauncher(const LauncherInstall &install);
 
@@ -92,6 +94,8 @@ signals:
     void releasesRead(const QString &maker, const QList<ProtonRelease> &releases);
     /** A launcher came into the list, with the id of its entry. */
     void launcherAdded(const QString &id);
+    /** A setup went on, ended or began. */
+    void installChanged();
     /** A download went on, ended or began. */
     void downloadChanged();
     /** A sentence for the person, with its code. */
@@ -111,8 +115,14 @@ private:
         QString file;
         QString prefix;
         bool started = false;
+        /** Of the setup file, in percent. */
+        int fetched = 0;
+        bool fetching = false;
     };
     void continueSetups();
+    void fetchSetup(const Setup &setup);
+    void dropSetup(const QString &kind);
+    QString setupPath(const QString &kind) const;
     QList<Setup> setups;
     /** The game waiting for its launcher to close. */
     QString waiting;

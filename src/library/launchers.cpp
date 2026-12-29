@@ -232,8 +232,14 @@ std::optional<LauncherInstall> battlenet(const QString &prefix) {
 
 const QList<LauncherKind> &launcherKinds() {
     static const QList<LauncherKind> KINDS = {
-        {"hoyoplay", "HoYoPlay", QUrl("https://hoyoplay.hoyoverse.com/"), "DW-Proton Latest"},
-        {"battlenet", "Battle.net", QUrl("https://download.battle.net/"), "Proton-GE Latest"},
+        {"hoyoplay", "HoYoPlay",
+         QUrl("https://sg-public-api.hoyoverse.com/event/download_porter/trace/hyp_global/"
+              "hyphoyoverse/default"),
+         "DW-Proton Latest"},
+        {"battlenet", "Battle.net",
+         QUrl("https://downloader.battle.net/download/"
+              "getInstallerForGame?os=win&version=LIVE&gameProgram=BATTLENET_APP"),
+         "Proton-GE Latest"},
     };
     return KINDS;
 }
