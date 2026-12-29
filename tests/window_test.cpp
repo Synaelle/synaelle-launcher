@@ -307,6 +307,18 @@ private slots:
         QVERIFY(seen.readAll().contains("DW-Proton Latest /setup.exe"));
     }
 
+    void givesUpOnASetupThatWasClosed() {
+        write("data/Steam/compatibilitytools.d/DW-Proton Latest/proton", "");
+        const QString umu = write("bin/umu-run", "#!/bin/sh\nexit 0\n");
+        QFile::setPermissions(umu, QFile::permissions(umu) | QFile::ExeOwner);
+        const QByteArray path = qgetenv("PATH");
+        qputenv("PATH", home->filePath("bin").toUtf8() + ':' + path);
+        store->installLauncher(launcherKinds().first(), "/setup.exe", home->filePath("new/hoyo"));
+        qputenv("PATH", path);
+        QVERIFY(store->installing("hoyoplay"));
+        QTRY_VERIFY_WITH_TIMEOUT(!store->installing("hoyoplay"), 25000);
+    }
+
     void addsAndRemovesInTheFaugusList() {
         button("Global profile")->click();
         typeInto("FPS limit", "60");

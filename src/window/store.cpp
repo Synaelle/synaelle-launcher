@@ -20,6 +20,13 @@
 
 #include <utility>
 
+namespace {
+
+// in seconds
+constexpr int SETUP_PATIENCE = 15;
+
+} // namespace
+
 Store::Store(Places places, Folders folders, QString sessions, QObject *parent)
     : QObject(parent), places(std::move(places)), folders(std::move(folders)),
       sessions(std::move(sessions)), timer(new QTimer(this)) {
@@ -31,13 +38,13 @@ Store::Store(Places places, Folders folders, QString sessions, QObject *parent)
             [this](const QString &name, const QList<ProtonRelease> &releases) {
                 const auto maker = std::ranges::find(protonMakers(), name, &ProtonMaker::name);
                 const bool wanted = std::ranges::any_of(setups, [&](const Setup &setup) {
-                    return !setup.started && setup.kind.runner == maker->latest;
+                    return setup.process == 0 && setup.kind.runner == maker->latest;
                 });
                 if (!wanted || download)
                     return;
                 if (!releases.isEmpty())
                     return downloadProton(releases.first(), maker->latest);
-                setups.removeIf([](const Setup &setup) { return !setup.started; });
+                setups.removeIf([](const Setup &setup) { return setup.process == 0; });
                 emit failed(tr("The Proton it needs cannot be downloaded (PROTON-LIST)"));
             });
 }
@@ -176,7 +183,7 @@ void Store::continueSetups() {
         Game any;
         any.prefix = setup.prefix;
         any.runner = setup.kind.runner;
-        if (setup.started || setup.fetching || download)
+        if (setup.process != 0 || setup.fetching || download)
             continue;
         if (protonPath(any).isEmpty()) {
             for (const ProtonMaker &maker : protonMakers()) {
@@ -190,9 +197,8 @@ void Store::continueSetups() {
             fetchSetup(setup);
             continue;
         }
-        setup.started = true;
         QDir().mkpath(setup.prefix);
-        runTool(any, {setup.file});
+        setup.process = runTool(any, {setup.file});
     }
     emit installChanged();
 }
@@ -246,7 +252,7 @@ QString Store::installState(const QString &kind) const {
         std::ranges::find_if(setups, [&](const Setup &each) { return each.kind.id == kind; });
     if (setup == setups.end())
         return {};
-    if (setup->started)
+    if (setup->process != 0)
         return tr("Finish the setup in its window");
     if (setup->fetching)
         return tr("Downloading the setup, %1%").arg(setup->fetched);
@@ -294,13 +300,20 @@ void Store::look() {
     // a setup says nothing when it is done, so what it makes is looked for
     const QList<Setup> waitedFor = setups;
     for (const Setup &setup : waitedFor) {
-        for (const LauncherInstall &install : foundLaunchers({setup.prefix})) {
-            if (install.kind != setup.kind.id)
-                continue;
+        const QList<LauncherInstall> found = foundLaunchers({setup.prefix});
+        const auto install = std::ranges::find(found, setup.kind.id, &LauncherInstall::kind);
+        if (install != found.end()) {
             dropSetup(setup.kind.id);
-            const ListProblem problem = addLauncher(install);
+            const ListProblem problem = addLauncher(*install);
             if (problem != ListProblem::None)
                 emit failed(explained(problem));
+        } else if (setup.process != 0 &&
+                   !QFileInfo::exists("/proc/" + QString::number(setup.process))) {
+            // Wine writes its registry a little after the program has ended
+            const auto same = std::ranges::find_if(
+                setups, [&](const Setup &each) { return each.kind.id == setup.kind.id; });
+            if (++same->missed > SETUP_PATIENCE)
+                dropSetup(setup.kind.id);
         }
     }
     QSet<QString> now = runningGames(sessions);
@@ -388,7 +401,7 @@ QStringList Store::prefixFolders(const QString &forNew) const {
     return found;
 }
 
-void Store::runTool(const Game &game, const QStringList &command) {
+qint64 Store::runTool(const Game &game, const QStringList &command) {
     QProcess tool;
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
     environment.insert("WINEPREFIX", game.prefix);
@@ -403,8 +416,10 @@ void Store::runTool(const Game &game, const QStringList &command) {
     tool.setProgram("umu-run");
     tool.setArguments(command == QStringList{"winetricks"} ? QStringList{""} : command);
     tool.setWorkingDirectory(places.home);
-    if (!tool.startDetached())
+    qint64 process = 0;
+    if (!tool.startDetached(&process))
         emit failed(tr("umu-run is not installed (TOOL-NO-UMU)"));
+    return process;
 }
 
 QString Store::logPath(const Game &game) const {
@@ -440,7 +455,7 @@ void Store::downloadProton(const ProtonRelease &release, const QString &latest) 
         // a game waiting for this Proton can start now
         emit reloaded();
         if (!problem.isEmpty()) {
-            setups.removeIf([](const Setup &setup) { return !setup.started; });
+            setups.removeIf([](const Setup &setup) { return setup.process == 0; });
             emit failed(problem);
         }
         continueSetups();

@@ -74,8 +74,9 @@ public:
     QString protonPath(const Game &game) const;
     /** Every folder prefixes are in, the one for new ones first. */
     QStringList prefixFolders(const QString &forNew) const;
-    /** Runs a program in a prefix, the way a game would. */
-    void runTool(const Game &game, const QStringList &command);
+    /** Runs a program in a prefix, the way a game would. Gives its process, 0
+     * when it could not start. */
+    qint64 runTool(const Game &game, const QStringList &command);
     QString logPath(const Game &game) const;
 
     /** Asks a maker for its versions. Answers with releasesRead. */
@@ -114,7 +115,10 @@ private:
         LauncherKind kind;
         QString file;
         QString prefix;
-        bool started = false;
+        /** Its process once it runs. */
+        qint64 process = 0;
+        /** Rounds of looking since it ended with nothing to show. */
+        int missed = 0;
         /** Of the setup file, in percent. */
         int fetched = 0;
         bool fetching = false;
