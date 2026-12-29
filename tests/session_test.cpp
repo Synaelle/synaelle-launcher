@@ -40,8 +40,11 @@ class SessionTest : public QObject {
 
     bool alive(const QString &pidFile) {
         QFile file(home.filePath(pidFile));
-        return file.open(QIODevice::ReadOnly) &&
-               QFile::exists("/proc/" + QString::fromLatin1(file.readAll().trimmed()));
+        if (!file.open(QIODevice::ReadOnly))
+            return false;
+        QFile state("/proc/" + QString::fromLatin1(file.readAll().trimmed()) + "/stat");
+        // one that has ended can stay on the list until somebody asks about it
+        return state.open(QIODevice::ReadOnly) && !state.readAll().contains(") Z ");
     }
 
 private slots:
