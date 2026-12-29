@@ -41,7 +41,14 @@ MainWindow::MainWindow(Store *store, Prefs prefs) : store(store), prefs(std::mov
     connect(page, &Page::globalWanted, this, &MainWindow::openGlobal);
     connect(store, &Store::reloaded, this, [this] {
         fill();
-        page->open(page->key());
+        // a game can be gone from its list by now
+        const QList<Game> games = this->store->games(source, {});
+        if (page->key().isEmpty() || this->store->game(page->key()))
+            page->open(page->key());
+        else if (!games.isEmpty())
+            openGame(games.first().profileKey());
+        else
+            openGlobal();
     });
     connect(store, &Store::optionsChanged, this, &MainWindow::fill);
     connect(store, &Store::runningChanged, this, &MainWindow::fill);
@@ -205,7 +212,11 @@ void MainWindow::add(const QString &file) {
     source = Source::Faugus;
     sources->pick(0);
     search->clear();
-    openGame(id);
+    // its options can be under another name than its id
+    for (const Game &game : store->games(source, {})) {
+        if (game.id == id)
+            openGame(game.profileKey());
+    }
 }
 
 void MainWindow::applyPrefs(const Prefs &next) {

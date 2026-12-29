@@ -7,6 +7,7 @@
 #include <QByteArray>
 #include <QList>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QUrl>
 
@@ -78,7 +79,7 @@ private:
     QString target;
     QString work;
     QNetworkAccessManager *network;
-    QNetworkReply *reply = nullptr;
+    QPointer<QNetworkReply> reply;
     QProcess *tar = nullptr;
     std::unique_ptr<QFile> file;
     std::unique_ptr<QCryptographicHash> hash;

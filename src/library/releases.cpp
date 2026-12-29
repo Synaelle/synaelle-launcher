@@ -2,6 +2,7 @@
 
 #include "library/releases.h"
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -95,8 +96,16 @@ QNetworkReply *ProtonDownload::get(const QUrl &url) {
 
 void ProtonDownload::start(const QString &latest) {
     target = latest;
-    work = folder + "/.synaelle-launcher";
-    QDir(work).removeRecursively();
+    // one per process: a second window must not clear the first one's work
+    const QString prefix = QStringLiteral(".synaelle-launcher-");
+    const QDir all(folder);
+    for (const QString &name : all.entryList({prefix + '*'}, QDir::Dirs | QDir::Hidden)) {
+        const bool alive = QFile::exists("/proc/" + name.mid(prefix.size()));
+        // one that holds a replaced version is kept, it may be the only copy
+        if (!alive && !QFile::exists(all.filePath(name + "/old")))
+            QDir(all.filePath(name)).removeRecursively();
+    }
+    work = folder + '/' + prefix + QString::number(QCoreApplication::applicationPid());
     if (!QDir().mkpath(work + "/unpacked")) {
         finish(tr("The Proton folder cannot be written (PROTON-NOT-WRITTEN)"));
         return;

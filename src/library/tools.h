@@ -17,10 +17,16 @@ struct Proton {
     bool system = false;
 };
 
+/** The name to write in the Faugus list, which has its own for the one of CachyOS. */
+QString runnerName(const Proton &proton);
+
 QList<Proton> protonVersions(const QStringList &folders);
 
 /** Whether a Proton version reads an environment variable. */
 bool protonReads(const QString &protonPath, const QString &variable);
+
+/** Whether a program is running in a prefix. `processes` is /proc. */
+bool prefixInUse(const QString &prefix, const QString &processes = QStringLiteral("/proc"));
 
 /** The folders inside `folders` that Wine has set up. */
 QStringList winePrefixes(const QStringList &folders);

@@ -17,6 +17,22 @@ QByteArray contentOf(const QString &path) {
 
 } // namespace
 
+QString runnerName(const Proton &proton) {
+    return proton.system && proton.name == QLatin1String("proton-cachyos-slr")
+               ? QStringLiteral("Proton-CachyOS (System)")
+               : proton.name;
+}
+
+bool prefixInUse(const QString &prefix, const QString &processes) {
+    const QByteArray set = "WINEPREFIX=" + QFile::encodeName(prefix);
+    const QDir all(processes);
+    for (const QString &process : all.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        if (contentOf(all.filePath(process + "/environ")).split('\0').contains(set))
+            return true;
+    }
+    return false;
+}
+
 QList<Proton> protonVersions(const QStringList &folders) {
     QList<Proton> versions;
     for (const QString &folder : folders) {

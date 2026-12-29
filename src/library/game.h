@@ -32,6 +32,12 @@ struct Game {
 
     /** The name of its options file, the same one soverlay looks for. */
     QString profileKey() const {
-        return source == Source::Steam ? QStringLiteral("steam-") + id : id;
+        if (source == Source::Steam)
+            return QStringLiteral("steam-") + id;
+        // names that mean something else to soverlay. No id has a colon
+        const bool reserved = id == QLatin1String("global") ||
+                              id.startsWith(QLatin1String("steam-")) ||
+                              id.startsWith(QLatin1String("heroic-"));
+        return reserved ? QStringLiteral("own:") + id : id;
     }
 };

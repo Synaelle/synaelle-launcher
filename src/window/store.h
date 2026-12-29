@@ -19,6 +19,8 @@ class Store : public QObject {
 public:
     Store(Places places, Folders folders, QString sessions, QObject *parent = nullptr);
 
+    ~Store() override;
+
     /** Reads every list again, and gives new games their first options. */
     void reload();
 
@@ -82,6 +84,8 @@ private:
     Collection all;
     QSet<QString> playing;
     QTimer *timer;
+    /** Said once, not again each time the lists are read. */
+    QString lastFailure;
     QNetworkAccessManager *network = nullptr;
     ProtonDownload *download = nullptr;
 };

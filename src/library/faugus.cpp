@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QThread>
 
 namespace {
 
@@ -230,9 +231,18 @@ ListProblem removeFaugusGame(const FaugusList &list, const QString &id) {
 
 ListProblem addPlayTime(const QString &path, const QString &id, qint64 seconds,
                         const QDateTime &ended) {
-    const FaugusList list = readFaugusList(path);
-    const qint64 before = list.entry(id)["playtime"].toInteger();
-    return changeFaugusGame(list, id,
-                            {{"playtime", before + seconds},
-                             {"last_played", ended.toLocalTime().toString(Qt::ISODateWithMs)}});
+    ListProblem problem = ListProblem::None;
+    // two games can end at the same moment, and Faugus can be writing too
+    for (int attempt = 0; attempt < 10; ++attempt) {
+        const FaugusList list = readFaugusList(path);
+        const qint64 before = list.entry(id)["playtime"].toInteger();
+        problem =
+            changeFaugusGame(list, id,
+                             {{"playtime", before + seconds},
+                              {"last_played", ended.toLocalTime().toString(Qt::ISODateWithMs)}});
+        if (problem != ListProblem::ChangedOnDisk && problem != ListProblem::Unreadable)
+            break;
+        QThread::msleep(200);
+    }
+    return problem;
 }

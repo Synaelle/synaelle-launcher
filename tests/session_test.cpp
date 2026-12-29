@@ -59,6 +59,8 @@ private slots:
             "bin/umu-run",
             "#!/bin/sh\necho $$ > ~/game.pid\n"
             "sh -c 'trap \"\" TERM; echo $$ > ~/helper.pid; while :; do sleep 0.2; done' &\n"
+            // a browser it opened, which then stands on its own
+            "(setsid sh -c 'echo $$ > ~/browser.pid; sleep 30' &)\n"
             // and one that saves something on its way out, as Wine does
             "sh -c 'trap \"sleep 0.6; echo yes > ~/saved; exit\" TERM; while :; do sleep 0.1; "
             "done' &\n"
@@ -95,10 +97,12 @@ private slots:
         QTRY_VERIFY(!alive("helper.pid") && !alive("game.pid"));
         QVERIFY(runningGames(sessions).isEmpty());
         QVERIFY(QFile::exists(home.filePath("saved")));
+        QVERIFY(alive("browser.pid"));
     }
 
     void forgetsANoteLeftBehind() {
-        write("run/synaelle-launcher/one", QByteArray::number(QCoreApplication::applicationPid()));
+        write("run/synaelle-launcher/one",
+              QByteArray::number(QCoreApplication::applicationPid()) + "\none");
         QVERIFY(runningGames(sessions).isEmpty());
         // another program has that number now and must be left alone
         stopGame(sessions, "one");

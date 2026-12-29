@@ -52,8 +52,13 @@ private:
     Store *store;
     QString shown;
     bool covers = false;
-    /** What Copy from Global replaced, until the next change. */
-    std::optional<Profile> replaced;
+    /** What Copy from Global replaced and what it put there, until another
+     * game is opened. */
+    struct Copied {
+        Profile before;
+        Profile after;
+    };
+    std::optional<Copied> copied;
 
     QLabel *icon;
     ShortLabel *title;

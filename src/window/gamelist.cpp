@@ -4,6 +4,8 @@
 
 #include "window/look.h"
 
+#include <QDateTime>
+#include <QFileInfo>
 #include <QImageReader>
 #include <QKeyEvent>
 #include <QPainter>
@@ -11,6 +13,7 @@
 #include <QStyledItemDelegate>
 
 #include <algorithm>
+#include <utility>
 
 namespace {
 
@@ -98,6 +101,8 @@ public:
         games = next;
         if (nextRatio != ratio)
             icons.clear();
+        // a changed icon keeps the name of the one before it
+        icons.removeIf([](auto icon) { return changedAt(icon.key()) != icon.value().second; });
         ratio = nextRatio;
         endResetModel();
     }
@@ -128,8 +133,9 @@ public:
             return game.bad;
         case Qt::DecorationRole:
             if (!icons.contains(game.icon))
-                icons.insert(game.icon, gameIcon(game.icon, ICON_SIZE, ratio));
-            return icons.value(game.icon);
+                icons.insert(game.icon,
+                             {gameIcon(game.icon, ICON_SIZE, ratio), changedAt(game.icon)});
+            return icons.value(game.icon).first;
         default:
             return {};
         }
@@ -138,7 +144,10 @@ public:
 private:
     QList<GameLine> games;
     qreal ratio = 1;
-    mutable QHash<QString, QPixmap> icons;
+    /** Each with the time of its file. */
+    mutable QHash<QString, std::pair<QPixmap, QDateTime>> icons;
+
+    static QDateTime changedAt(const QString &path) { return QFileInfo(path).lastModified(); }
 };
 
 GameList::GameList(QWidget *parent) : QListView(parent), lines(new Lines(this)) {

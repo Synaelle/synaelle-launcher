@@ -5,10 +5,13 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
+#include <QHash>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QThread>
 
+#include <algorithm>
 #include <cerrno>
 #include <csignal>
 #include <cstring>
@@ -26,26 +29,90 @@ QByteArray readAll(const QString &path) {
     return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
 }
 
-/** Signals everything the game started, and says whether there was anything.
- * Signal 0 only looks. */
-bool signalGame(const QByteArray &mark, int signal) {
-    bool found = false;
-    const QDir processes(QStringLiteral("/proc"));
-    for (const QString &name : processes.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+struct Process {
+    pid_t parent = 0;
+    QByteArray program;
+    QByteArray command;
+    QList<QByteArray> variables;
+
+    /** Wine lets go of what it starts, so its programs have no parent to tell. */
+    bool isWine() const {
+        return QFileInfo(QFile::decodeName(program)).fileName().startsWith("wine");
+    }
+
+    QByteArray variable(const QByteArray &name) const {
+        for (const QByteArray &each : variables) {
+            if (each.startsWith(name + '='))
+                return each.mid(name.size() + 1);
+        }
+        return {};
+    }
+};
+
+QHash<pid_t, Process> processes() {
+    QHash<pid_t, Process> all;
+    const QDir folder(QStringLiteral("/proc"));
+    for (const QString &name : folder.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
         bool isProcess = false;
         const pid_t pid = name.toInt(&isProcess);
-        if (isProcess && readAll(processes.filePath(name + "/environ")).split('\0').contains(mark))
-            found = kill(pid, signal) == 0 || found;
+        const QByteArray variables = isProcess ? readAll(folder.filePath(name + "/environ")) : "";
+        // those of other people cannot be read and are none of ours
+        if (variables.isEmpty())
+            continue;
+        const QByteArray state = readAll(folder.filePath(name + "/stat"));
+        Process process;
+        // after the name, which can hold blanks and brackets
+        process.parent = state.mid(state.lastIndexOf(')') + 2).split(' ').value(1).toInt();
+        process.program = QFile::encodeName(QFile::symLinkTarget(folder.filePath(name + "/exe")));
+        process.command = readAll(folder.filePath(name + "/cmdline"));
+        process.variables = variables.split('\0');
+        all.insert(pid, process);
+    }
+    return all;
+}
+
+/** Signals what belongs to the game, and says whether there was anything.
+ * Signal 0 only looks. `ours` keeps what was found before, since a program
+ * loses its tie to the game when the one that started it ends first. A browser the game opened
+ * carries its mark too, but stands on its own and stays. So do the services of Wine while another
+ * game runs in the same prefix, as they serve both. */
+bool signalGame(pid_t child, const Game &game, int signal, QSet<pid_t> &ours) {
+    const QByteArray key = game.profileKey().toUtf8();
+    const QByteArray program = QFile::encodeName(QFileInfo(game.path).fileName());
+    const QHash<pid_t, Process> all = processes();
+
+    QByteArray prefix;
+    for (const Process &process : all) {
+        if (process.variable(MARK) == key && prefix.isEmpty())
+            prefix = process.variable("WINEPREFIX");
+    }
+    const bool shared = !prefix.isEmpty() && std::ranges::any_of(all, [&](const Process &process) {
+        const QByteArray other = process.variable(MARK);
+        return !other.isEmpty() && other != key && process.variable("WINEPREFIX") == prefix;
+    });
+
+    bool found = false;
+    for (auto process = all.begin(); process != all.end(); ++process) {
+        if (process->variable(MARK) != key)
+            continue;
+        pid_t above = process.key();
+        while (above != child && all.contains(above))
+            above = all[above].parent;
+        if (process->isWine() ? !shared || process->command.contains(program) : above == child)
+            ours << process.key();
+        if (ours.contains(process.key()))
+            found = kill(process.key(), signal) == 0 || found;
     }
     return found;
 }
 
 // a number can belong to another program by now
 pid_t keeper(const QString &folder, const QString &key) {
-    const pid_t pid = readAll(folder + '/' + key).toInt();
+    const QList<QByteArray> note = readAll(folder + '/' + key).split('\n');
+    const pid_t pid = note.first().toInt();
     const QList<QByteArray> words =
         readAll(QStringLiteral("/proc/%1/cmdline").arg(pid)).split('\0');
-    return pid > 0 && words.contains("play") && words.contains(key.toUtf8()) ? pid : 0;
+    return pid > 0 && words.contains("play") && words.contains(note.value(1)) ? pid : 0;
 }
 
 [[noreturn]] void become(const Game &game, const UmuLaunch &launch, const QString &soverlay,
@@ -97,7 +164,7 @@ Played playGame(const QString &folder, const Game &game, const UmuLaunch &launch
     QDir().mkpath(folder);
     const QString note = folder + '/' + key;
     if (QSaveFile file(note); file.open(QIODevice::WriteOnly)) {
-        file.write(QByteArray::number(getpid()));
+        file.write(QByteArray::number(getpid()) + '\n' + game.id.toUtf8());
         file.commit();
     }
 
@@ -115,24 +182,24 @@ Played playGame(const QString &folder, const Game &game, const UmuLaunch &launch
     if (child == 0)
         become(game, launch, soverlay, before);
 
-    const QByteArray mark = MARK + '=' + key.toUtf8();
     QElapsedTimer stopping;
+    QSet<pid_t> ours;
     int status = 0;
     while (child > 0 && waitpid(child, &status, WNOHANG) == 0) {
         const timespec moment{1, 0};
         const int signal = sigtimedwait(&watched, nullptr, &moment);
         if (signal > 0 && signal != SIGCHLD && !stopping.isValid()) {
             stopping.start();
-            signalGame(mark, SIGTERM);
+            signalGame(child, game, SIGTERM, ours);
         } else if (stopping.isValid() && stopping.hasExpired(PATIENCE_MS)) {
-            signalGame(mark, SIGKILL);
+            signalGame(child, game, SIGKILL, ours);
         }
     }
     // Wine's own services end a little later: they still save the registry,
     // where some games keep their settings
-    while (stopping.isValid() && signalGame(mark, 0)) {
+    while (stopping.isValid() && signalGame(child, game, 0, ours)) {
         if (stopping.hasExpired(PATIENCE_MS))
-            signalGame(mark, SIGKILL);
+            signalGame(child, game, SIGKILL, ours);
         QThread::msleep(100);
     }
     sigprocmask(SIG_SETMASK, &before, nullptr);

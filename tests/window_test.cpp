@@ -12,6 +12,7 @@
 #include <QDir>
 #include <QFile>
 #include <QPushButton>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -134,6 +135,83 @@ private slots:
                 row->undo->click();
         }
         QCOMPARE(saved("one").fpsLimit, 0);
+    }
+
+    void undoesOnlyTheCopy() {
+        choose("One");
+        typeInto("FPS limit", "90");
+        typeInto("Arguments", "-old");
+        button("Copy from Global")->click();
+        QCOMPARE(saved("one").fpsLimit, 0);
+        // typed and left without Enter: the click on the button ends it
+        auto *field = control<QLineEdit>("Arguments");
+        field->setFocus();
+        QTest::keyClicks(field, "-new");
+        QTest::mouseClick(button("Undo copy"), Qt::LeftButton);
+        QCOMPARE(saved("one").fpsLimit, 90);
+        QCOMPARE(saved("one").arguments, "-new");
+    }
+
+    void clearsTheLimit() {
+        choose("One");
+        typeInto("FPS limit", "90");
+        auto *field = control<QLineEdit>("FPS limit");
+        field->setFocus();
+        field->selectAll();
+        QTest::keyClick(field, Qt::Key_Backspace);
+        QTest::keyClick(field, Qt::Key_Return);
+        QCOMPARE(saved("one").fpsLimit, 0);
+    }
+
+    void leavesAGameThatIsGone() {
+        choose("One");
+        QCOMPARE(store->remove(*store->game("one")), ListProblem::None);
+        QCOMPARE(window->findChild<Page *>()->accessibleName(), "Two");
+        QCOMPARE(store->remove(*store->game("two")), ListProblem::None);
+        QCOMPARE(window->findChild<Page *>()->key(), "");
+        typeInto("FPS limit", "30");
+        QCOMPARE(saved(GLOBAL_KEY).fpsLimit, 30);
+        QCOMPARE(saved("one").fpsLimit, 0);
+    }
+
+    void keepsAGameCalledGlobalApart() {
+        QCOMPARE(store->add({"Global", home->filePath("one.exe"), "/p", "GE"}).id, "global");
+        choose("Global");
+        typeInto("FPS limit", "45");
+        QCOMPARE(saved("own:global").fpsLimit, 45);
+        QCOMPARE(saved(GLOBAL_KEY).fpsLimit, 0);
+    }
+
+    void keepsTheIconWhenFaugusIsOpen() {
+        QImage picture(8, 8, QImage::Format_RGB32);
+        picture.fill(Qt::red);
+        QCOMPARE(store->setIcon(*store->game("one"), picture), ListProblem::None);
+        const QString icon = store->game("one")->icon;
+        write("proc/9/cmdline", QByteArray("python3\0-m\0faugus.launcher\0", 28));
+        picture.fill(Qt::blue);
+        QCOMPARE(store->setIcon(*store->game("one"), picture), ListProblem::FaugusRunning);
+        QCOMPARE(QImage(icon).pixelColor(0, 0), QColor(Qt::red));
+    }
+
+    void saysALastingProblemOnce() {
+        write("data/faugus-launcher/games.json", "[{");
+        // the window's own answer is a message box, which would wait for a person
+        disconnect(store.get(), &Store::failed, window.get(), nullptr);
+        QSignalSpy failed(store.get(), &Store::failed);
+        store->reload();
+        store->reload();
+        QCOMPARE(failed.size(), 1);
+    }
+
+    void quitsDuringADownload() {
+        store->downloadProton({"x", QUrl("http://127.0.0.1:9/x"), QUrl("http://127.0.0.1:9/s"), 1},
+                              {});
+        QVERIFY(store->protonDownload());
+        window.reset();
+        store.reset();
+        QCOMPARE(QDir(home->filePath("data/Steam/compatibilitytools.d"))
+                     .entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot),
+                 QStringList{"GE"});
     }
 
     void changesTheGlobalProfileAlone() {

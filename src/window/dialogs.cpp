@@ -125,9 +125,11 @@ QString gamesText(const QStringList &titles) {
 
 void fillRunners(QComboBox *choice, Store *store, const QString &chosen) {
     for (const Proton &version : store->protons())
-        choice->addItem(version.name);
-    const int index = choice->findText(chosen);
-    choice->setCurrentIndex(qMax(0, index));
+        choice->addItem(version.name, runnerName(version));
+    // never another one in silence: it would set up the prefix its own way
+    if (!chosen.isEmpty() && choice->findData(chosen) < 0)
+        choice->insertItem(0, Store::tr("%1 • not installed").arg(chosen), chosen);
+    choice->setCurrentIndex(qMax(0, choice->findData(chosen)));
 }
 
 } // namespace
@@ -207,6 +209,8 @@ QString addGame(QWidget *parent, Store *store, const Prefs &prefs, const QString
         }
     });
     suggest();
+    browse->setAutoDefault(false);
+    add->setDefault(true);
 
     QString id;
     QObject::disconnect(add, nullptr, &box, nullptr);
@@ -217,13 +221,15 @@ QString addGame(QWidget *parent, Store *store, const Prefs &prefs, const QString
         QString folder = prefix->currentData().toString();
         if (folder.isEmpty() && windows) {
             QStringList taken;
-            for (const QString &path : winePrefixes({prefs.prefixes}))
-                taken << QFileInfo(path).fileName();
+            // a prefix is only there once its game has run
+            for (const Game &game : store->collection().games)
+                taken << QFileInfo(game.prefix).fileName();
+            taken << QDir(prefs.prefixes).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
             folder = prefs.prefixes + '/' + faugusId(title, taken);
         }
         const Added added =
             store->add({title, QFileInfo(file->text()).absoluteFilePath(), windows ? folder : "",
-                        windows ? runner->currentText() : "Linux-Native"});
+                        windows ? runner->currentData().toString() : "Linux-Native"});
         id = added.id;
         if (added.problem == ListProblem::None)
             box.accept();
@@ -262,8 +268,13 @@ void showPrefixes(QWidget *parent, Store *store, const Prefs &prefs) {
             for (const auto &[name, command] :
                  {QPair("Winetricks", "winetricks"), QPair("winecfg", "winecfg"),
                   QPair("Regedit", "regedit")}) {
-                menu.addAction(name, &box,
-                               [store, any, command = command] { store->runTool(any, {command}); });
+                menu.addAction(name, &box, [&box, store, any, command = command] {
+                    // umu would fetch a Proton of its own choice
+                    if (store->protonPath(any).isEmpty())
+                        tell(&box, Store::tr("Its Proton is not installed (TOOL-NO-PROTON)"));
+                    else
+                        store->runTool(any, {command});
+                });
             }
             menu.exec(tools->mapToGlobal(QPoint(0, tools->height() + 4)));
         });
@@ -273,6 +284,10 @@ void showPrefixes(QWidget *parent, Store *store, const Prefs &prefs) {
         line->addWidget(open);
         QToolButton *bin = iconButton("trash-2", Store::tr("Move to trash"));
         QObject::connect(bin, &QToolButton::clicked, &box, [&box, line, path, titles] {
+            if (prefixInUse(path)) {
+                tell(&box, Store::tr("Close the game that uses it first (PREFIX-IN-USE)"));
+                return;
+            }
             const QString lost = titles.isEmpty()
                                      ? Store::tr("Its files and saves go to the trash.")
                                      : Store::tr("Its files and saves go to the trash. Used by %1.")
@@ -335,6 +350,10 @@ void showProton(QWidget *parent, Store *store) {
             continue;
         QToolButton *bin = iconButton("trash-2", Store::tr("Move to trash"));
         QObject::connect(bin, &QToolButton::clicked, &box, [&box, line, version, titles] {
+            if (folderInUse(version.path)) {
+                tell(&box, Store::tr("Close the games that use it first (PROTON-IN-USE)"));
+                return;
+            }
             const QString lost = titles.isEmpty()
                                      ? Store::tr("No game here uses it, Steam games may.")
                                      : Store::tr("Used by %1.").arg(titles.join(", "));
@@ -504,7 +523,7 @@ void showSettings(QWidget *parent, Store *store, Prefs prefs,
     fillRunners(runner, store,
                 prefs.runner.isEmpty() ? store->collection().defaults.runner : prefs.runner);
     QObject::connect(runner, &QComboBox::activated, &box, [&] {
-        prefs.runner = runner->currentText();
+        prefs.runner = runner->currentData().toString();
         apply(prefs);
     });
     box.all->addWidget(new Row(Store::tr("Proton for new games"), runner));

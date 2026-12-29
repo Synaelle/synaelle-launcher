@@ -289,7 +289,9 @@ private slots:
         // the one that was there stays unless all went well
         QCOMPARE(bytesOf(dir->filePath("tools/Proton-GE Latest/proton")), good ? "new" : "old");
         QCOMPARE(QFile::exists(dir->filePath("tools/GE-11/proton")), good);
-        QVERIFY(!QFile::exists(dir->filePath("tools/.synaelle-launcher")));
+        QVERIFY(QDir(dir->filePath("tools"))
+                    .entryList({".synaelle*"}, QDir::Dirs | QDir::Hidden)
+                    .isEmpty());
         if (good)
             QVERIFY(bytesOf(dir->filePath("tools/Proton-GE Latest/compatibilitytool.vdf"))
                         .contains("\"Proton-GE Latest\""));

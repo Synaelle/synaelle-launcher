@@ -13,6 +13,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QProcess>
+#include <QSaveFile>
 #include <QTimer>
 
 #include <utility>
@@ -25,18 +26,26 @@ Store::Store(Places places, Folders folders, QString sessions, QObject *parent)
     timer->start();
 }
 
+// before the network it uses, which is older and would go first
+Store::~Store() {
+    delete download;
+}
+
 void Store::reload() {
     all = readCollection(places);
+    QString failure;
     for (const Adopted &game : adoptOptions(all, places, folders, true)) {
-        if (!game.written) {
-            emit failed(tr("Options cannot be saved (OPTIONS-NOT-WRITTEN)"));
-            break;
-        }
+        if (!game.written)
+            failure = tr("Options cannot be saved (OPTIONS-NOT-WRITTEN)");
     }
     if (all.list.problem == ListProblem::Unreadable)
-        emit failed(explained(all.list.problem));
+        failure = explained(all.list.problem);
     playing = runningGames(sessions);
     emit reloaded();
+    // closing the message brings the window back to the front, which reads the
+    // lists again: a lasting problem would never stop being announced
+    if (failure != std::exchange(lastFailure, failure) && !failure.isEmpty())
+        emit failed(failure);
 }
 
 QList<Game> Store::games(Source source, const QString &search) const {
@@ -128,12 +137,11 @@ Added Store::add(const NewGame &game) {
         return added;
     Profile start = options({});
     start.fastCores = false;
-    setOptions(added.id, start);
-    if (const QImage picture = programIcon(game.path); !picture.isNull()) {
-        Game made;
-        made.id = added.id;
+    Game made;
+    made.id = added.id;
+    setOptions(made.profileKey(), start);
+    if (const QImage picture = programIcon(game.path); !picture.isNull())
         setIcon(made, picture);
-    }
     reload();
     return added;
 }
@@ -155,6 +163,9 @@ ListProblem Store::remove(const Game &game) {
 }
 
 ListProblem Store::setIcon(const Game &game, const QImage &picture) {
+    // asked before the old picture is replaced
+    if (const ListProblem problem = writable(); problem != ListProblem::None)
+        return problem;
     // where Faugus keeps them, so both show the same one
     const QString icons = QFileInfo(all.install.list).path() + "/icons";
     const QString path = icons + '/' + game.id + ".png";
@@ -162,7 +173,9 @@ ListProblem Store::setIcon(const Game &game, const QImage &picture) {
         picture.width() > 256 || picture.height() > 256
             ? picture.scaled(256, 256, Qt::KeepAspectRatio, Qt::SmoothTransformation)
             : picture;
-    if (!QDir().mkpath(icons) || !smaller.save(path))
+    QSaveFile file(path);
+    if (!QDir().mkpath(icons) || !file.open(QIODevice::WriteOnly) || !smaller.save(&file, "PNG") ||
+        !file.commit())
         return ListProblem::NotWritten;
     return change(game, {{"icon", path}});
 }

@@ -25,6 +25,9 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
+#include <algorithm>
+#include <utility>
+
 namespace {
 
 QScrollArea *scrolled(QWidget *page) {
@@ -134,16 +137,25 @@ QWidget *Page::tabs() {
     line->addStretch(1);
     copyGlobal = button({}, "small");
     connect(copyGlobal, &QPushButton::clicked, this, [this] {
-        const Profile before = store->options(shown);
-        if (replaced) {
-            const Profile back = *replaced;
-            change([&](Profile &profile) { profile = back; });
-        } else {
-            const Profile global = store->options({});
-            change([&](Profile &profile) { copyOptions(global, profile); });
-            replaced = before;
-            open(shown);
+        if (copied) {
+            const Copied back = *std::exchange(copied, std::nullopt);
+            // an option changed since the copy keeps its newer value. The click
+            // itself can cause one, by ending what was being typed
+            change([&](Profile &profile) {
+                const auto undo = [&](const Field *field) {
+                    if (field->same(profile, back.after))
+                        field->copy(back.before, profile);
+                };
+                std::ranges::for_each(OPTION_FIELDS, undo);
+                std::ranges::for_each(HUD_FIELDS, undo);
+            });
+            return;
         }
+        const Profile before = store->options(shown);
+        Profile after = before;
+        copyOptions(store->options({}), after);
+        copied = Copied{before, after};
+        change([&](Profile &profile) { profile = after; });
     });
     line->addWidget(copyGlobal);
     globalLink = button(tr("Global profile"), "link");
@@ -232,7 +244,7 @@ QWidget *Page::footer() {
 
 void Page::open(const QString &key) {
     if (key != shown)
-        replaced.reset();
+        copied.reset();
     shown = key;
     const Game *game = store->game(key);
     const bool own = game && game->source == Source::Faugus;
@@ -277,8 +289,8 @@ void Page::open(const QString &key) {
     tabButtons[ProtonTab]->setVisible(own);
     if (!own && pages->currentIndex() == ProtonTab)
         openTab(Options);
-    copyGlobal->setText(replaced ? tr("Undo copy") : tr("Copy from Global"));
-    copyGlobal->setVisible(game && (replaced || options + overlay > 0));
+    copyGlobal->setText(copied ? tr("Undo copy") : tr("Copy from Global"));
+    copyGlobal->setVisible(game && (copied || options + overlay > 0));
 
     if (own) {
         const QSignalBlocker quiet(runner);
@@ -286,9 +298,11 @@ void Page::open(const QString &key) {
         const QString usual = store->collection().defaults.runner;
         runner->addItem(usual.isEmpty() ? tr("Default") : tr("Default • %1").arg(usual), "Default");
         for (const Proton &version : store->protons())
-            runner->addItem(version.name, version.name);
+            runner->addItem(version.name, runnerName(version));
         const QString chosen = game->runner.isEmpty() ? "Default" : game->runner;
-        if (runner->findData(chosen) < 0)
+        if (chosen == QLatin1String("Linux-Native"))
+            runner->addItem(tr("None, a Linux game"), chosen);
+        else if (runner->findData(chosen) < 0)
             runner->addItem(tr("%1 • not installed").arg(chosen), chosen);
         runner->setCurrentIndex(runner->findData(chosen));
         QString place = game->prefix;
@@ -343,7 +357,6 @@ void Page::showRunning() {
 }
 
 void Page::change(const OptionPage::Change &change) {
-    replaced.reset();
     Profile profile = store->options(shown);
     change(profile);
     store->setOptions(shown, profile);

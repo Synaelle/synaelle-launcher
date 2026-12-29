@@ -19,6 +19,17 @@ namespace {
 constexpr int CONTROL_WIDTH = 200;
 constexpr int NARROW = 760;
 
+/** Takes an empty field too, which means no limit. Qt would otherwise wait
+ * for a number and never report that the field was left. */
+class LimitValidator : public QIntValidator {
+public:
+    using QIntValidator::QIntValidator;
+
+    State validate(QString &text, int &at) const override {
+        return text.isEmpty() ? Acceptable : QIntValidator::validate(text, at);
+    }
+};
+
 QString typed(const std::vector<std::string> &variables) {
     QStringList words;
     for (const std::string &variable : variables)
@@ -89,7 +100,7 @@ LaunchOptions::LaunchOptions(QWidget *parent) : OptionPage(parent) {
 
     auto *limit = new QLineEdit;
     limit->setPlaceholderText(tr("Off"));
-    limit->setValidator(new QIntValidator(0, 9999, limit));
+    limit->setValidator(new LimitValidator(0, 9999, limit));
     limit->setFixedWidth(CONTROL_WIDTH);
     limit->setAccessibleName(tr("FPS limit"));
     connect(limit, &QLineEdit::editingFinished, this, [this, limit] {
