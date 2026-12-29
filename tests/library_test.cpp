@@ -2,13 +2,20 @@
 
 #include "library/goverlay.h"
 #include "library/import.h"
+#include "library/releases.h"
+#include "library/shortcut.h"
 #include "library/steam.h"
 #include "library/umu.h"
 #include "library/vdf.h"
+#include "profile/text.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
+#include <QNetworkAccessManager>
+#include <QProcess>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -23,6 +30,23 @@ const QByteArray LIST = R"([
      "category": ["mmo"], "hidden": false, "epic_app": "", "a_newer_field": {"kept": true}},
     {"gameid": "quail", "title": "Quail", "path": "", "epic_app": "Quail"}
 ])";
+
+// two slashes in a row would be a comment to moc, which then finds no class
+const QByteArray RELEASES = R"([
+            {"tag_name": "new-nightly", "prerelease": true, "assets": [
+                {"name": "a-x86_64.tar.xz", "browser_download_url": "https:\/\/x/a.tar.xz"},
+                {"name": "a-x86_64.sha512sum", "browser_download_url": "https:\/\/x/a.sum"}]},
+            {"tag_name": "good", "assets": [
+                {"name": "p-arm64.tar.xz", "size": 1, "browser_download_url": "https:\/\/x/arm"},
+                {"name": "p-x86_64_v3.tar.xz", "size": 2, "browser_download_url": "https:\/\/x/v3"},
+                {"name": "p-x86_64-llvm.tar.xz", "size": 3, "browser_download_url": "https:\/\/x/ll"},
+                {"name": "p-x86_64.tar.xz", "size": 4, "browser_download_url": "https:\/\/x/p"},
+                {"name": "p-x86_64.sha512sum", "browser_download_url": "https:\/\/x/sum"}]},
+            {"tag_name": "no-sum", "assets": [
+                {"name": "p-x86_64.tar.gz", "browser_download_url": "https:\/\/x/p"}]},
+            {"tag_name": "not-safe", "assets": [
+                {"name": "p-x86_64.tar.gz", "browser_download_url": "http:\/\/x/p"},
+                {"name": "p-x86_64.sha512sum", "browser_download_url": "https:\/\/x/sum"}]}])";
 
 } // namespace
 
@@ -214,6 +238,83 @@ private slots:
         for (const char *text : {"", "{", "\"a", "\"a\" {", "\"a\" }", "} }", "\"a\" \"b"})
             parseVdf(text);
         QVERIFY(parseVdf(QByteArray("\"a\"{").repeated(100000)).inside.size() == 1);
+    }
+
+    void readsReleases() {
+        const QList<ProtonRelease> releases = readReleases(RELEASES);
+        QCOMPARE(releases.size(), 1);
+        QCOMPARE(releases[0].version, "good");
+        QCOMPARE(releases[0].archive, QUrl("https://x/p"));
+        QCOMPARE(releases[0].bytes, 4);
+        QVERIFY(readReleases("nonsense").isEmpty());
+    }
+
+    void putsAProtonInPlace_data() {
+        QTest::addColumn<bool>("damaged");
+        QTest::addColumn<bool>("holdsProton");
+        QTest::addColumn<QString>("code");
+        QTest::newRow("good") << false << true << "";
+        QTest::newRow("damaged") << true << true << "PROTON-DAMAGED";
+        QTest::newRow("something else") << false << false << "PROTON-UNKNOWN";
+    }
+
+    void putsAProtonInPlace() {
+        QFETCH(bool, damaged);
+        QFETCH(bool, holdsProton);
+        QFETCH(QString, code);
+        write(holdsProton ? "made/GE-11/proton" : "made/GE-11/readme", "new");
+        QCOMPARE(QProcess::execute("tar", {"-czf", dir->filePath("p.tar.gz"), "-C",
+                                           dir->filePath("made"), "GE-11"}),
+                 0);
+        QByteArray sum = QCryptographicHash::hash(bytesOf(dir->filePath("p.tar.gz")),
+                                                  QCryptographicHash::Sha512);
+        if (damaged)
+            sum[0] = char(~sum[0]);
+        write("p.sum", sum.toHex() + "  p.tar.gz\n");
+        const ProtonRelease release{"GE-11", QUrl::fromLocalFile(dir->filePath("p.tar.gz")),
+                                    QUrl::fromLocalFile(dir->filePath("p.sum")), 0};
+        write("tools/Proton-GE Latest/proton", "old");
+
+        QNetworkAccessManager network;
+        for (const QString &latest : {QString("Proton-GE Latest"), QString()}) {
+            ProtonDownload download(release, dir->filePath("tools"), &network);
+            QSignalSpy finished(&download, &ProtonDownload::finished);
+            download.start(latest);
+            QVERIFY(finished.wait(5000));
+            const QString problem = finished[0][0].toString();
+            QVERIFY2(code.isEmpty() ? problem.isEmpty() : problem.contains(code),
+                     qPrintable(problem));
+        }
+        const bool good = code.isEmpty();
+        // the one that was there stays unless all went well
+        QCOMPARE(bytesOf(dir->filePath("tools/Proton-GE Latest/proton")), good ? "new" : "old");
+        QCOMPARE(QFile::exists(dir->filePath("tools/GE-11/proton")), good);
+        QVERIFY(!QFile::exists(dir->filePath("tools/.synaelle-launcher")));
+        if (good)
+            QVERIFY(bytesOf(dir->filePath("tools/Proton-GE Latest/compatibilitytool.vdf"))
+                        .contains("\"Proton-GE Latest\""));
+    }
+
+    void seesAFolderInUse() {
+        write("proc/7/cmdline", QByteArray("python3\0/t/GE/proton\0", 22));
+        QVERIFY(folderInUse("/t/GE", dir->filePath("proc")));
+        QVERIFY(!folderInUse("/t/G", dir->filePath("proc")));
+    }
+
+    void writesAShortcutThatSurvivesOddNames() {
+        Game game;
+        game.id = "a$b`c\"d\\e%f";
+        game.title = "Two\nlines";
+        const QString path = write("s.desktop", shortcutText(game, "/opt/my apps/run").toUtf8());
+        QCOMPARE(QProcess::execute("desktop-file-validate", {path}), 0);
+        const QByteArray text = bytesOf(path);
+        QVERIFY(text.contains("Name=Two lines\n"));
+        // read back in the two steps a desktop takes, the file first and then the command
+        QByteArray command = text.mid(text.indexOf("Exec=") + 5);
+        command = command.left(command.indexOf('\n')).replace("\\\\", "\\");
+        const std::vector<std::string> words = shellWords(command.toStdString());
+        QCOMPARE(words.size(), size_t(3));
+        QCOMPARE(words[0], "/opt/my apps/run");
     }
 
     void startsAGameTheWayFaugusDoes() {

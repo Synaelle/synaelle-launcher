@@ -25,6 +25,7 @@ Prefs Prefs::load() {
         settings.value("prefixes", QDir::homePath() + QStringLiteral("/Games/synaelle")).toString();
     prefs.runner = settings.value("runner").toString();
     prefs.tray = settings.value("tray", false).toBool();
+    prefs.covers = settings.value("covers", false).toBool();
     prefs.geometry = settings.value("geometry").toByteArray();
     return prefs;
 }
@@ -35,5 +36,6 @@ void Prefs::save() const {
     settings.setValue("prefixes", prefixes);
     settings.setValue("runner", runner);
     settings.setValue("tray", tray);
+    settings.setValue("covers", covers);
     settings.setValue("geometry", geometry);
 }

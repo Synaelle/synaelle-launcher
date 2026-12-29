@@ -16,6 +16,8 @@ struct Game {
     /** The program for a Faugus game, the install folder for a Steam one. */
     QString path;
     QString icon;
+    /** A tall picture, empty when there is none. */
+    QString cover;
     QStringList categories;
     qint64 playedSeconds = 0;
     /** Invalid when it was never played. */

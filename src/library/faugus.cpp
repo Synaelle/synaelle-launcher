@@ -31,6 +31,7 @@ Game gameOf(const QJsonObject &entry) {
     game.prefix = expanded(entry["prefix"].toString());
     game.runner = entry["runner"].toString();
     game.icon = expanded(entry["icon"].toString());
+    game.cover = expanded(entry["cover"].toString());
     game.playedSeconds = entry["playtime"].toInteger();
     game.lastPlayed = QDateTime::fromString(entry["last_played"].toString(), Qt::ISODateWithMs);
     game.hidden = isOn(entry["hidden"]);

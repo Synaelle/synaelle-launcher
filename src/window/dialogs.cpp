@@ -9,6 +9,7 @@
 #include <QDialog>
 #include <QDir>
 #include <QFileDialog>
+#include <QHash>
 #include <QLocale>
 #include <QMenu>
 #include <QPointer>
@@ -350,6 +351,122 @@ void showProton(QWidget *parent, Store *store) {
     if (versions.isEmpty())
         lines->addWidget(styledLabel(Store::tr("No Proton installed"), "muted"));
     lines->addStretch();
+    QPushButton *more = box.addButtons(Store::tr("Download"), Store::tr("Close"));
+    more->setAutoDefault(false);
+    if (box.exec() == QDialog::Accepted) {
+        showReleases(parent, store);
+        showProton(parent, store);
+    }
+}
+
+void showReleases(QWidget *parent, Store *store) {
+    Box box(parent, Store::tr("Download Proton"), 560);
+    QStringList names;
+    for (const ProtonMaker &maker : protonMakers())
+        names << maker.name;
+    auto *makers = new Segments(Store::tr("Made by"), names);
+    box.all->addWidget(makers);
+    box.all->addSpacing(8);
+    QVBoxLayout *lines = addList(box);
+
+    ProtonMaker maker;
+    QHash<QString, QList<ProtonRelease>> known;
+    // the button of each version, by the folder it replaces and its name
+    QHash<QString, QPointer<QPushButton>> buttons;
+    const auto keyOf = [](const QString &latest, const QString &version) {
+        return latest + '/' + version;
+    };
+
+    const auto refresh = [&] {
+        const ProtonDownload *download = store->protonDownload();
+        const QString current =
+            download ? keyOf(download->latest(), download->release().version) : QString();
+        const QList<Proton> installed = store->protons();
+        for (auto each = buttons.begin(); each != buttons.end(); ++each) {
+            QPushButton *button = each.value();
+            if (!button)
+                continue;
+            const QString latest = each.key().section('/', 0, 0);
+            const QString version = each.key().section('/', 1);
+            bool there = false;
+            bool older = false;
+            for (const Proton &proton : installed) {
+                const bool same = proton.version == version;
+                if (latest.isEmpty()) {
+                    // the changing folder does not count as having this version for good
+                    there = there || (same && !proton.system && !proton.name.endsWith("Latest"));
+                } else if (proton.name == latest) {
+                    there = same;
+                    older = !same;
+                }
+            }
+            const bool now = each.key() == current;
+            button->setText(now && download->percent() < 0 ? Store::tr("Unpacking")
+                            : now   ? Store::tr("Cancel %1%").arg(download->percent())
+                            : there ? Store::tr("Installed")
+                            : older ? Store::tr("Update")
+                                    : Store::tr("Download"));
+            button->setEnabled(now || (!there && !download));
+        }
+    };
+
+    const auto show = [&] {
+        while (QLayoutItem *item = lines->takeAt(0)) {
+            delete item->widget();
+            delete item;
+        }
+        buttons.clear();
+        if (!known.contains(maker.name)) {
+            lines->addWidget(styledLabel(Store::tr("Loading"), "muted"));
+            lines->addStretch();
+            return;
+        }
+        const QList<ProtonRelease> releases = known.value(maker.name);
+        const auto add = [&](const ProtonRelease &release, const QString &latest) {
+            const QString size = QLocale(QLocale::English).formattedDataSize(release.bytes, 0);
+            QHBoxLayout *line = addLine(lines, latest.isEmpty() ? release.version : latest,
+                                        latest.isEmpty() ? size : release.version + " • " + size);
+            auto *button = new QPushButton;
+            button->setMinimumWidth(130);
+            QObject::connect(button, &QPushButton::clicked, &box, [store, release, latest] {
+                if (store->protonDownload())
+                    store->protonDownload()->cancel();
+                else
+                    store->downloadProton(release, latest);
+            });
+            line->addWidget(button);
+            buttons.insert(keyOf(latest, release.version), button);
+        };
+        if (releases.isEmpty())
+            lines->addWidget(
+                styledLabel(Store::tr("The list cannot be loaded (PROTON-LIST)"), "bad"));
+        else
+            add(releases.first(), maker.latest);
+        for (const ProtonRelease &release : releases)
+            add(release, {});
+        lines->addStretch();
+        refresh();
+    };
+
+    const auto choose = [&](int index) {
+        maker = protonMakers()[index];
+        show();
+        if (known.value(maker.name).isEmpty()) {
+            known.remove(maker.name);
+            show();
+            store->readReleasesOf(maker);
+        }
+    };
+    QObject::connect(makers, &Segments::picked, &box, choose);
+    QObject::connect(store, &Store::releasesRead, &box,
+                     [&](const QString &name, const QList<ProtonRelease> &releases) {
+                         known.insert(name, releases);
+                         if (name == maker.name)
+                             show();
+                     });
+    QObject::connect(store, &Store::downloadChanged, &box, refresh);
+    makers->pick(0);
+    choose(0);
     box.exec();
 }
 
@@ -391,6 +508,14 @@ void showSettings(QWidget *parent, Store *store, Prefs prefs,
         apply(prefs);
     });
     box.all->addWidget(new Row(Store::tr("Proton for new games"), runner));
+
+    auto *covers = new Switch(Store::tr("Covers"));
+    covers->setChecked(prefs.covers);
+    QObject::connect(covers, &Switch::clicked, &box, [&](bool on) {
+        prefs.covers = on;
+        apply(prefs);
+    });
+    box.all->addWidget(new Row(Store::tr("Covers"), covers));
 
     auto *tray = new Switch(Store::tr("Tray icon"));
     tray->setChecked(prefs.tray);

@@ -35,6 +35,7 @@ MainWindow::MainWindow(Store *store, Prefs prefs) : store(store), prefs(std::mov
     all->setSpacing(0);
     all->addWidget(side());
     page = new Page(store);
+    page->setCovers(this->prefs.covers);
     all->addWidget(page, 1);
 
     connect(page, &Page::globalWanted, this, &MainWindow::openGlobal);
@@ -209,6 +210,7 @@ void MainWindow::add(const QString &file) {
 
 void MainWindow::applyPrefs(const Prefs &next) {
     const bool recolor = next.theme != prefs.theme;
+    const bool covers = next.covers != prefs.covers;
     const QByteArray geometry = prefs.geometry;
     prefs = next;
     prefs.geometry = geometry;
@@ -220,6 +222,8 @@ void MainWindow::applyPrefs(const Prefs &next) {
         fill();
         page->refresh();
     }
+    if (covers)
+        page->setCovers(prefs.covers);
     showTray();
 }
 

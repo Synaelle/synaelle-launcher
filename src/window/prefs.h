@@ -13,6 +13,8 @@ struct Prefs {
     /** The Proton of a new game, the one of Faugus when empty. */
     QString runner;
     bool tray = false;
+    /** Shows the tall picture of a game on its page when it has one. */
+    bool covers = false;
     QByteArray geometry;
 
     static Prefs load();

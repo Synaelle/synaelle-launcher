@@ -23,6 +23,7 @@ public:
     QString key() const { return shown; }
     /** Drawn again in the colours of another look. */
     void refresh();
+    void setCovers(bool on);
 
 signals:
     void globalWanted();
@@ -44,11 +45,13 @@ private:
     void tool(const QStringList &command);
     void runFile();
     void pickIcon();
+    void pickCover();
     void makeShortcut();
     void report(ListProblem problem);
 
     Store *store;
     QString shown;
+    bool covers = false;
     /** What Copy from Global replaced, until the next change. */
     std::optional<Profile> replaced;
 

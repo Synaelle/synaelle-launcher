@@ -4,11 +4,13 @@
 #pragma once
 
 #include "library/collection.h"
+#include "library/releases.h"
 #include "library/tools.h"
 
 #include <QObject>
 #include <QSet>
 
+class QNetworkAccessManager;
 class QTimer;
 
 class Store : public QObject {
@@ -51,11 +53,22 @@ public:
     void runTool(const Game &game, const QStringList &command);
     QString logPath(const Game &game) const;
 
+    /** Asks a maker for its versions. Answers with releasesRead. */
+    void readReleasesOf(const ProtonMaker &maker);
+    /** One at a time. `latest` is the folder to replace, or empty. */
+    void downloadProton(const ProtonRelease &release, const QString &latest);
+    /** The one going on, or null. */
+    ProtonDownload *protonDownload() const { return download; }
+
 signals:
     /** The lists were read again. */
     void reloaded();
     void optionsChanged(const QString &key);
     void runningChanged();
+    /** Empty when the maker could not be reached. */
+    void releasesRead(const QString &maker, const QList<ProtonRelease> &releases);
+    /** A download went on, ended or began. */
+    void downloadChanged();
     /** A sentence for the person, with its code. */
     void failed(const QString &message);
 
@@ -69,6 +82,8 @@ private:
     Collection all;
     QSet<QString> playing;
     QTimer *timer;
+    QNetworkAccessManager *network = nullptr;
+    ProtonDownload *download = nullptr;
 };
 
 /** How long a game was played, empty when it never was. */

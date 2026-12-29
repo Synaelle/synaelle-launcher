@@ -13,7 +13,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 add_compile_options(-Wall -Wextra -Wpedantic)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Svg)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network Widgets Svg)
 
 # the options of a game and what they become at launch, without Qt
 add_library(profile STATIC
@@ -50,8 +50,12 @@ add_library(library STATIC
   src/library/goverlay.h
   src/library/import.cpp
   src/library/import.h
+  src/library/releases.cpp
+  src/library/releases.h
   src/library/session.cpp
   src/library/session.h
+  src/library/shortcut.cpp
+  src/library/shortcut.h
   src/library/steam.cpp
   src/library/steam.h
   src/library/tools.cpp
@@ -60,7 +64,8 @@ add_library(library STATIC
   src/library/umu.h
   src/library/vdf.cpp
   src/library/vdf.h)
-target_link_libraries(library PUBLIC profile Qt6::Core Qt6::Gui)
+target_link_libraries(library PUBLIC profile Qt6::Core Qt6::Gui Qt6::Network)
+set_target_properties(library PROPERTIES AUTOMOC ON)
 
 # the window and its parts, apart from main() so the tests can drive them
 add_library(window STATIC

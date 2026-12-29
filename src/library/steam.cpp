@@ -5,6 +5,7 @@
 #include "library/vdf.h"
 
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
@@ -57,6 +58,14 @@ QString iconOf(const QString &steam, const QString &id) {
     return icons.isEmpty() ? QString() : pictures.filePath(icons.first());
 }
 
+QString coverOf(const QString &steam, const QString &id) {
+    // newer ones sit one folder deeper, named after their checksum
+    QDirIterator pictures(steam + QStringLiteral("/appcache/librarycache/") + id,
+                          {"library_600x900.jpg", "library_capsule.jpg"}, QDir::Files,
+                          QDirIterator::Subdirectories);
+    return pictures.hasNext() ? pictures.next() : QString();
+}
+
 bool isTool(const QString &id, const QString &folder) {
     // shared files, the voices of Proton and its two anti-cheat parts have no
     // manifest to tell them by
@@ -92,6 +101,7 @@ QList<Game> steamGames(const QString &steam) {
                 continue;
             seen << game.id;
             game.icon = iconOf(steam, game.id);
+            game.cover = coverOf(steam, game.id);
             const Played time = played.value(game.id);
             game.playedSeconds = time.seconds;
             // Steam writes the first day of 1970 for a game never started

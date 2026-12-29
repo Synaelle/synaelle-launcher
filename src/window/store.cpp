@@ -10,6 +10,8 @@
 #include <QDir>
 #include <QImage>
 #include <QLocale>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
 #include <QProcess>
 #include <QTimer>
 
@@ -200,6 +202,41 @@ void Store::runTool(const Game &game, const QStringList &command) {
 
 QString Store::logPath(const Game &game) const {
     return QString::fromStdString(folders.logs) + '/' + game.profileKey() + ".log";
+}
+
+void Store::readReleasesOf(const ProtonMaker &maker) {
+    if (!network)
+        network = new QNetworkAccessManager(this);
+    QNetworkRequest request(maker.releases);
+    request.setHeader(QNetworkRequest::UserAgentHeader, "synaelle-launcher");
+    request.setTransferTimeout(20000);
+    QNetworkReply *reply = network->get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, name = maker.name] {
+        reply->deleteLater();
+        emit releasesRead(name, reply->error() == QNetworkReply::NoError
+                                    ? readReleases(reply->readAll())
+                                    : QList<ProtonRelease>());
+    });
+}
+
+void Store::downloadProton(const ProtonRelease &release, const QString &latest) {
+    if (download)
+        return;
+    if (!network)
+        network = new QNetworkAccessManager(this);
+    download = new ProtonDownload(release, places.protonFolders().first(), network, this);
+    connect(download, &ProtonDownload::progressed, this, &Store::downloadChanged);
+    connect(download, &ProtonDownload::finished, this, [this](const QString &problem) {
+        download->deleteLater();
+        download = nullptr;
+        emit downloadChanged();
+        // a game waiting for this Proton can start now
+        emit reloaded();
+        if (!problem.isEmpty())
+            emit failed(problem);
+    });
+    emit downloadChanged();
+    download->start(latest);
 }
 
 QString playedTime(const Game &game) {

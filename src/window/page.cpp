@@ -2,6 +2,7 @@
 
 #include "window/page.h"
 
+#include "library/shortcut.h"
 #include "profile/machine.h"
 #include "window/dialogs.h"
 #include "window/gamelist.h"
@@ -244,7 +245,18 @@ void Page::open(const QString &key) {
     title->setText(game ? game->title : tr("Global profile"));
     setAccessibleName(title->text());
     if (game) {
-        icon->setPixmap(gameIcon(game->icon, 64, devicePixelRatioF()));
+        const QImage cover = covers ? QImage(game->cover) : QImage();
+        // a cover is as wide as two thirds of its height
+        const QSize size = cover.isNull() ? QSize(64, 64) : QSize(96, 144);
+        icon->setFixedSize(size);
+        if (cover.isNull()) {
+            icon->setPixmap(gameIcon(game->icon, 64, devicePixelRatioF()));
+        } else {
+            QPixmap picture = QPixmap::fromImage(cover.scaled(
+                size * devicePixelRatioF(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
+            picture.setDevicePixelRatio(devicePixelRatioF());
+            icon->setPixmap(picture);
+        }
         footName->setText(own ? tr("Other launchers") : tr("Steam launch options"));
         line->setText(soverlayWord() + (own ? " run " + game->profileKey() : " %command%"));
     }
@@ -296,6 +308,11 @@ void Page::resizeEvent(QResizeEvent *event) {
 
 void Page::refresh() {
     refreshIcons(this);
+    open(shown);
+}
+
+void Page::setCovers(bool on) {
+    covers = on;
     open(shown);
 }
 
@@ -352,6 +369,8 @@ void Page::showMenu() {
     });
     if (own) {
         menu.addAction(tr("Change icon"), this, &Page::pickIcon);
+        if (covers)
+            menu.addAction(tr("Change cover"), this, &Page::pickCover);
         menu.addAction(tr("Create shortcut"), this, &Page::makeShortcut);
     }
     QAction *log = menu.addAction(tr("Last launch"), this, [this, &copy] {
@@ -407,26 +426,30 @@ void Page::pickIcon() {
         report(store->setIcon(*game, picture));
 }
 
+void Page::pickCover() {
+    const QString file = QFileDialog::getOpenFileName(
+        this, tr("Change cover"),
+        QStandardPaths::writableLocation(QStandardPaths::PicturesLocation),
+        tr("Pictures (*.png *.jpg *.jpeg *.webp)"));
+    const Game *game = store->game(shown);
+    if (file.isEmpty() || !game)
+        return;
+    if (QImage(file).isNull())
+        tell(this, tr("No picture in this file (COVER-UNREADABLE)"));
+    else
+        report(store->change(*game, {{"cover", file}}));
+}
+
 void Page::makeShortcut() {
     const Game *game = store->game(shown);
     if (!game)
         return;
-    // the quoting desktop files ask for
-    const auto quoted = [](QString text) {
-        for (const char *special : {"\\", "\"", "`", "$"})
-            text.replace(QLatin1String(special), QLatin1String("\\\\") + QLatin1String(special));
-        return '"' + text.replace('%', "%%") + '"';
-    };
-    QString name = game->title;
-    name.replace('\n', ' ');
     const QString folder =
         QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/applications";
     QSaveFile file(folder + "/synaelle-launcher." + game->id + ".desktop");
-    const QString text = "[Desktop Entry]\nType=Application\nName=" + name +
-                         "\nExec=" + quoted(QCoreApplication::applicationFilePath()) + " play " +
-                         quoted(game->id) + "\nIcon=" + game->icon + "\nCategories=Game;\n";
+    const QByteArray text = shortcutText(*game, QCoreApplication::applicationFilePath()).toUtf8();
     const bool saved = QDir().mkpath(folder) && file.open(QIODevice::WriteOnly) &&
-                       file.write(text.toUtf8()) >= 0 && file.commit();
+                       file.write(text) == text.size() && file.commit();
     tell(this, saved ? tr("%1 is in the application menu").arg(game->title)
                      : tr("The shortcut cannot be saved (SHORTCUT-NOT-WRITTEN)"));
 }

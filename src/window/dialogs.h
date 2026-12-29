@@ -22,6 +22,7 @@ QString addGame(QWidget *parent, Store *store, const Prefs &prefs, const QString
 
 void showPrefixes(QWidget *parent, Store *store, const Prefs &prefs);
 void showProton(QWidget *parent, Store *store);
+void showReleases(QWidget *parent, Store *store);
 
 /** Calls `apply` with each change as it is made. */
 void showSettings(QWidget *parent, Store *store, Prefs prefs,
