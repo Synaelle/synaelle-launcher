@@ -15,7 +15,6 @@
 #include <QStyledItemDelegate>
 
 #include <algorithm>
-#include <utility>
 
 namespace {
 
@@ -72,9 +71,7 @@ public:
     }
 };
 
-} // namespace
-
-QPixmap gameIcon(const QString &path, int size, qreal ratio) {
+QPixmap drawnIcon(const QString &path, int size, qreal ratio) {
     QImage image;
     if (path.endsWith(QLatin1String(".exe"), Qt::CaseInsensitive)) {
         image = programIcon(path);
@@ -103,6 +100,24 @@ QPixmap gameIcon(const QString &path, int size, qreal ratio) {
     return pixmap;
 }
 
+} // namespace
+
+QPixmap gameIcon(const QString &path, int size, qreal ratio) {
+    struct Drawn {
+        QDateTime changed;
+        QPixmap picture;
+    };
+    static QHash<QString, Drawn> known;
+    // the usual picture follows the colours, and a changed icon keeps its name
+    const QString key = path + '|' + QString::number(size) + '|' + QString::number(ratio) + '|' +
+                        colors().textMuted.name();
+    const QDateTime changed = QFileInfo(path).lastModified();
+    Drawn &drawn = known[key];
+    if (drawn.picture.isNull() || drawn.changed != changed)
+        drawn = {changed, drawnIcon(path, size, ratio)};
+    return drawn.picture;
+}
+
 class GameList::Lines : public QAbstractListModel {
 public:
     using QAbstractListModel::QAbstractListModel;
@@ -110,16 +125,9 @@ public:
     void fill(const QList<GameLine> &next, qreal nextRatio) {
         beginResetModel();
         games = next;
-        if (nextRatio != ratio)
-            icons.clear();
-        // a changed icon keeps the name of the one before it
-        icons.removeIf([](auto icon) { return changedAt(icon.key()) != icon.value().second; });
         ratio = nextRatio;
         endResetModel();
     }
-
-    /** Drawn again in the colours of another look. */
-    void forgetIcons() { icons.clear(); }
 
     int rowOf(const QString &key) const {
         const auto found = std::ranges::find(games, key, &GameLine::key);
@@ -143,10 +151,7 @@ public:
         case Qt::UserRole + 1:
             return game.bad;
         case Qt::DecorationRole:
-            if (!icons.contains(game.icon))
-                icons.insert(game.icon,
-                             {gameIcon(game.icon, ICON_SIZE, ratio), changedAt(game.icon)});
-            return icons.value(game.icon).first;
+            return gameIcon(game.icon, ICON_SIZE, ratio);
         default:
             return {};
         }
@@ -155,10 +160,6 @@ public:
 private:
     QList<GameLine> games;
     qreal ratio = 1;
-    /** Each with the time of its file. */
-    mutable QHash<QString, std::pair<QPixmap, QDateTime>> icons;
-
-    static QDateTime changedAt(const QString &path) { return QFileInfo(path).lastModified(); }
 };
 
 GameList::GameList(QWidget *parent) : QListView(parent), lines(new Lines(this)) {
@@ -176,10 +177,6 @@ GameList::GameList(QWidget *parent) : QListView(parent), lines(new Lines(this)) 
 
 void GameList::show(const QList<GameLine> &next, const QString &chosen) {
     filling = true;
-    if (property("look").toInt() != int(colors().bg.rgb())) {
-        setProperty("look", int(colors().bg.rgb()));
-        lines->forgetIcons();
-    }
     const int scrolled = verticalScrollBar()->value();
     lines->fill(next, devicePixelRatioF());
     setCurrentIndex(lines->index(lines->rowOf(chosen)));

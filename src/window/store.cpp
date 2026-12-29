@@ -9,6 +9,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFileInfo>
 #include <QImage>
 #include <QLocale>
 #include <QNetworkAccessManager>
@@ -197,7 +198,9 @@ QList<LauncherInstall> Store::foundLaunchers(const QStringList &prefixes) const 
         for (const LauncherInstall &install : launchersIn(prefix)) {
             const bool listed = std::ranges::any_of(all.launchers, [&](const Launcher &launcher) {
                 const Game *entry = game(launcher.id);
-                return launcher.kind == install.kind && entry && entry->prefix == prefix;
+                return launcher.kind == install.kind && entry &&
+                       QFileInfo(entry->prefix).canonicalFilePath() ==
+                           QFileInfo(prefix).canonicalFilePath();
             });
             if (!listed)
                 found << install;

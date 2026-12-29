@@ -15,6 +15,7 @@
 #include <QStandardPaths>
 
 #include <algorithm>
+#include <utility>
 
 Places Places::ofUser() {
     return {QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation),
@@ -51,7 +52,8 @@ void fillLaunchers(Collection &collection, const Places &places) {
                 continue;
             entry->launcher = entry->id;
             // the entry can carry the name of the one game it was made for
-            entry->title = install.name;
+            const QString title = std::exchange(entry->title, install.name);
+            const QString icon = std::exchange(entry->icon, install.program);
             const Game launcher = *entry;
             collection.launchers << Launcher{launcher.id, install.kind, install.name};
 
@@ -72,7 +74,7 @@ void fillLaunchers(Collection &collection, const Places &places) {
                 game.arguments = inside.arguments;
                 game.watch = inside.watch;
                 game.installed = inside.installed;
-                game.icon = inside.icon;
+                game.icon = game.title == title && !game.installed ? icon : inside.icon;
                 game.cover.clear();
                 const PlayRecord record = playRecord(places.config, game.id);
                 game.playedSeconds = record.seconds;

@@ -31,7 +31,7 @@ void PlaceBar::show(const QList<PlaceTab> &places, const QString &open) {
         const bool chosen = place.id == open;
         // two alone have room for both names
         const bool named = places.size() <= 2 || (chosen && places.size() <= NAMED);
-        auto *button = new QPushButton(named ? place.name : QString());
+        auto *button = new QPushButton(named ? "  " + place.name : QString());
         button->setIcon(QIcon(place.icon));
         button->setIconSize({20, 20});
         button->setCheckable(true);
