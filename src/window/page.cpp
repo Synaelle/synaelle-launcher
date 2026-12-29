@@ -295,13 +295,10 @@ void Page::open(const QString &key) {
     launch->show(subject);
     hud->show(subject);
 
-    const auto counted = [&](const QString &name, int count) {
-        return game && count > 0 ? name + ' ' + QString::number(count) : name;
-    };
     const int options = differences(OPTION_FIELDS, profile, global);
     const int overlay = differences(HUD_FIELDS, profile, global);
-    tabButtons[Options]->setText(counted(tr("Options"), options));
-    tabButtons[Overlay]->setText(counted("MangoHud", overlay));
+    tabButtons[Options]->setText(tr("Options"));
+    tabButtons[Overlay]->setText("MangoHud");
     tabButtons[ProtonTab]->setText("Proton");
     tabButtons[ProtonTab]->setVisible(own);
     if (!own && pages->currentIndex() == ProtonTab)
